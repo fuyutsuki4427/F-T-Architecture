@@ -5,6 +5,7 @@ import { assemblies, views, pickKeys } from './assemblies'
 import type { Pin, studio } from './studio'
 import MachineFlat from './MachineFlat.vue'
 const p = defineProps<{
+  reference: string
   selected: string
   available: string[]
   targets: string[]
@@ -26,7 +27,10 @@ const view = ref(0),
 const over = ref(''),
   left = ref(0),
   top = ref(0)
-const short = (id: string) => assemblies[id]?.[0] || '未建模'
+const short = (id: string) =>
+  id === '241' && p.available.includes('243') && !p.available.includes('100')
+    ? '驱动电机'
+    : assemblies[id]?.[0] || '未建模'
 const choices = computed(() => [...new Set(p.available)].filter((c) => assemblies[c]))
 const coverage = computed(() =>
   pickKeys(view.value, p.selected, p.targets).filter((c) => choices.value.includes(c)),
@@ -53,12 +57,26 @@ function sync() {
     hood: hood.value && view.value === 0 && !explode.value && choices.value.includes('471'),
   })
 }
+const strip = computed(() => [
+  0,
+  8,
+  ...(choices.value.some((c) => views[9].codes.includes(c)) ? [9] : []),
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+])
+const defaultSplit = [0, 28, 49, 20, 23, 0, 24, 0, 0, 18]
+const systemFor = (c: string) =>
+  views[9].codes.includes(c) ? 9 : views.findIndex((v, i) => i > 0 && v.codes.includes(c))
 function switchTo(i: number) {
   const candidate = views[i].codes.find((c) => p.available.includes(c))
   if (candidate && i > 0 && !views[i].codes.includes(p.selected)) emit('select', candidate)
   hood.value = false
   view.value = i
-  explode.value = [0, 28, 49, 20, 23, 0, 24, 0][i] || 0
+  explode.value = defaultSplit[i] || 0
   shot.value = 0
   over.value = ''
   engine?.reset(0)
@@ -66,8 +84,11 @@ function switchTo(i: number) {
 function locate(ev: Event) {
   const id = (ev.target as HTMLSelectElement).value,
     c = id.slice(4, 7)
-  if (view.value === 0 && !['451', '471', '477', '478', '455', '320', '340', '220'].includes(c)) {
-    const i = views.findIndex((v, i) => i > 0 && v.codes.includes(c))
+  if (
+    view.value === 0 &&
+    !['451', '461', '452', '471', '477', '478', '455', '320', '340', '220'].includes(c)
+  ) {
+    const i = systemFor(c)
     if (i > 0) switchTo(i)
   }
   emit('choose', id)
@@ -93,16 +114,19 @@ watch(
       return
     }
     if (views[view.value].codes.length && !views[view.value].codes.includes(c)) {
-      const i = views.findIndex((v, i) => i > 0 && v.codes.includes(c))
-      if (i > 0) {
-        view.value = i
-        explode.value = [0, 28, 49, 20, 23, 0][i]
-        shot.value = 0
-        engine?.reset(0)
-      }
+      const i = systemFor(c)
+      if (i > 0) switchTo(i)
     }
   },
 )
+watch(
+  () => p.reference,
+  () => switchTo(0),
+)
+watch(choices, (cs) => {
+  if (view.value && !pickKeys(view.value, p.selected, p.targets).some((c) => cs.includes(c)))
+    switchTo(0)
+})
 watch([view, explode, choices], () => {
   if (view.value !== 0 || explode.value || !choices.value.includes('471')) hood.value = false
 })
@@ -243,6 +267,16 @@ onBeforeUnmount(() => {
       <div class="tip3" v-if="over" :style="{ left: left + 'px', top: top + 'px' }">
         {{ over }} · {{ short(over) }}
       </div>
+      <div
+        class="variantNote"
+        v-if="
+          view === 0 &&
+          ((available.includes('451') && available.includes('461')) ||
+            (available.includes('100') && available.includes('241')))
+        "
+      >
+        含多种结构，示意位置可能重叠。请拆分或单件查看。
+      </div>
       <div class="stamp">
         <Box /> {{ new Set(coverage).size }} / {{ new Set(available).size }} 类 · 示意模型
       </div>
@@ -293,7 +327,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="strip">
       <button
-        v-for="i in [0, 8, 1, 2, 3, 4, 5, 6]"
+        v-for="i in strip"
         :key="i"
         :class="{ cur: view === i }"
         :disabled="!pickKeys(i, p.selected, p.targets).some((c) => choices.includes(c))"
@@ -483,6 +517,18 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   color: #bcf5f9;
 }
+.variantNote {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #352919ed;
+  color: #ffe4a9;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+}
 .stamp,
 .hint3 {
   position: absolute;
@@ -504,6 +550,7 @@ onBeforeUnmount(() => {
 .strip {
   gap: 4px;
   overflow: auto;
+  flex-wrap: wrap;
   background: #0a1c2ba6;
   border-top: 1px solid #405462;
   padding: 7px 10px;

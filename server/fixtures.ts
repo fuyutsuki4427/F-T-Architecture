@@ -1,5 +1,27 @@
 import type { Bom, Rule } from './domain.ts'
-export const initial: Rule[] = [
+import { code, demoCases, dieselCodes, electricCodes } from './domain.ts'
+export const variantRules: Rule[] = [
+  ['461', '452', '安装', '核对安全架支座、地板开口和安装基准。'],
+  ['461', '441', '空间', '复核座椅调节范围与安全架相对位置。'],
+  ['461', '455', '空间', '复核立柱、铰接位置及后挡泥板间隙。'],
+  ['461', '620', '约束', '核对座椅及安全带与防护结构的适用组合和验证记录。'],
+  ['452', '373', '操纵', '核对操纵台安装点、开口与行程。'],
+  ['452', '482', '电气', '核对开放式平台线束固定与防护要求。'],
+  ['620', '441', '安装', '复核座椅及约束系统固定点和配套图号。'],
+  ['241', '371', '传动', '复核电驱输出端与变速箱的连接、轴线及输入条件。'],
+  ['241', '242', '控制', '复核电机与控制器的型号、参数及信号接口。'],
+  ['241', '244', '高压', '复核三相连接、接头方向和线束路径。'],
+  ['241', '245', '热管理', '核对电机冷却回路及管路接口。'],
+  ['242', '244', '高压', '核对控制器端口、线束接头与互锁定义。'],
+  ['242', '482', '通信', '复核控制器与车身通信及供电接口。'],
+  ['243', '312', '安装', '复核电池托架的安装基准与载荷依据。'],
+  ['243', '471', '空间', '复核电池与机罩内衬和撑杆的空间。'],
+  ['243', '246', '高压', '核对电池、高压附件及配电接口定义。'],
+  ['244', '246', '高压', '核对高压附件支路连接及防护。'],
+  ['245', '131', '热管理', '核对散热模块与冷却回路接口。'],
+  ['247', '244', '电气', '核对海外附件的配套线束及目标市场适用性。'],
+].map(([a, b, kind, check]) => ({ a, b, kind, check }))
+const commonRules: Rule[] = [
   ['311', '312', '安装', '核对支承中心距、轴径、定位面和摆动限位。'],
   ['311', '320', '安装', '核对轮毂止口、螺栓分布、偏距和轮距。'],
   ['311', '340', '传动', '结合前后桥总传动比与轮胎动态滚动周长校核前后轮匹配。'],
@@ -52,6 +74,7 @@ export const initial: Rule[] = [
   ['243', '245', '热管理', '核对电池冷却接口和热负荷。'],
   ['241', '246', '高压', '核对高压附件连接与适用车型。'],
 ].map(([a, b, kind, check]) => ({ a, b, kind, check }))
+export const initial = [...commonRules, ...variantRules].map((r) => ({ ...r, preset: true }))
 const families = [
   '311 312 422 402 477 421',
   '320 340 455 391 392',
@@ -84,5 +107,18 @@ export function generate(n = 600): Bom[] {
       frozen: '2026-01-01',
       items,
     }
+  })
+}
+
+// Three additional configurations share the A chassis and use the B electric kit.
+export function variants() {
+  const base = generate(1)[0]
+  return demoCases.slice(1).map(({ id, frame, electric }) => {
+    const items = base.items.filter(
+      (item) => !(frame && code(item) === '451') && !(electric && dieselCodes.includes(code(item))),
+    )
+    if (frame) for (const c of ['452', '461', '620']) items.push('DM10' + c + '010000K')
+    if (electric) for (const c of electricCodes) items.push('DM11' + c + '010000K')
+    return { ...base, id, items }
   })
 }

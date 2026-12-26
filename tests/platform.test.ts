@@ -88,17 +88,44 @@ test('v0.2 migration keeps legacy records intact and runs only once', () => {
     const old = db.state().boms[0]
     const plan = { name: '旧方案', base: old, items: old.items, focus: old.items[0] }
     db.change('plan', plan, db.rev())
-    db.db.exec("DELETE FROM docs WHERE kind IN ('bindings','platforms','migration')")
+    db.db.exec(
+      "DELETE FROM docs WHERE kind IN ('bindings','platforms','migration') OR (kind='boms' AND key IN ('SIM-ROPS','SIM-EV-CAB','SIM-EV-ROPS'))",
+    )
     db.db.close()
     db = new Store(file, true)
     assert.deepEqual(db.state().plans, [plan])
     assert.deepEqual(db.state().boms[0], old)
-    assert.equal(db.state().bindings.length, 600)
+    assert.equal(db.state().bindings.length, 603)
     db.change('bind', { type: 'vehicle', keys: [old.id], platformId: '' }, db.rev())
     db.db.close()
     db = new Store(file, true)
-    assert.equal(db.state().bindings.length, 599)
+    assert.equal(db.state().bindings.length, 602)
     assert.deepEqual(db.state().plans, [plan])
+  } finally {
+    if (db.db.isOpen) db.db.close()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('case upgrade preserves custom rules, existing vehicle IDs and retired cases', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ta-cases-')),
+    file = join(dir, 'sandbox.sqlite')
+  let db = new Store(file, true)
+  try {
+    const custom = { a: '461', b: '441', kind: '自定义', check: '保留此条' }
+    db.change('rule', custom, db.rev())
+    db.change('import', { ...bom, id: 'SIM-ROPS' }, db.rev())
+    db.change('retire', { id: 'SIM-EV-CAB' }, db.rev())
+    db.db.exec("DELETE FROM docs WHERE kind='migration' AND key='variants-v1'")
+    db.db.close()
+    db = new Store(file, true)
+    assert.deepEqual(db.read('boms', 'SIM-ROPS'), { ...bom, id: 'SIM-ROPS' })
+    assert.deepEqual(db.read('rules', '441|461'), custom)
+    assert.equal(db.read('boms', 'SIM-EV-CAB'), null)
+    const rev = db.rev()
+    db.db.close()
+    db = new Store(file, true)
+    assert.equal(db.rev(), rev)
   } finally {
     if (db.db.isOpen) db.db.close()
     rmSync(dir, { recursive: true })

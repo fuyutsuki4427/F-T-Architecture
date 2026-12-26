@@ -1,6 +1,6 @@
 # T-Architecture
 
-拖拉机整机资源、总成关联与借用分析。本机试用版 0.4.0。
+拖拉机整机资源、总成关联与借用分析。本机试用版 0.5.0。
 
 - [试用与现场验证](docs/快速开始.md)
 - [内网部署准备](docs/内网部署.md)
@@ -23,6 +23,8 @@ Windows x64，Node.js 24.14.1，Vue 3，TypeScript，内置 SQLite。首次开�
 - server/main.ts 提供本机 HTTP 服务与可选受控代理入口。
 - src/App.vue、src/Machine.vue 分别提供业务界面和三维交互视图。src/studio.ts 按需加载 Three.js。src/assemblies.ts 定义分类、标注点和分系统视图。
 - assets/tractor.glb 已内置。需要重建时使用 Blender 5.3.1，以命令 blender -b --factory-startup --python-exit-code 1 -P tools/tractor.py 生成 work/TA-40.blend 和 GLB，然后执行测试和构建。分组名 TA_ 后接三位分类，网格按材质分开。tools/model/ 下按车身、底盘、动力、悬挂、车轮和摄影棚拆分脚本。附加 -- --draft --preview 可快速生成 work/preview.glb 和 work/TA-preview.blend，略过烘焙且不会覆盖正式资源。
+
+- 另用同一命令附加 `-- --options` 生成 assets/options.glb，包含 452、461、620 和 241～247。工作台合并两份本地模型，按清单分类显示。单独生成整车可附加 `-- --rops`、`-- --electric` 或 `-- --rops --electric`，在 work 目录输出各自的 GLB 与 Blender 文件。
 
 ## 三维资源
 

@@ -11,14 +11,11 @@ const store = new Store(':memory:', true),
   swap = idx.byCode.get('311')![1]
 const newer = [swap, ...base.items.slice(1)]
 const mini = (id: string, items: string[]) => ({ id, items, frozen: '2026-01-01', version: '1' })
-test('600 unique configurations, 40 positions each, all classified', () => {
-  assert.equal(new Set(s.boms.map((b) => b.items.join('|'))).size, 600)
+test('600 original configurations plus three examples, all classified', () => {
+  assert.equal(new Set(s.boms.map((b) => b.items.join('|'))).size, 603)
+  assert.equal(s.boms.filter((b) => b.items.length === 40).length, 600)
   assert.equal(s.dict.length, 172)
-  assert.ok(
-    s.boms.every(
-      (b) => b.items.length === 40 && b.items.every((i) => s.dict.some((c) => c.code === code(i))),
-    ),
-  )
+  assert.ok(s.boms.every((b) => b.items.every((i) => s.dict.some((c) => c.code === code(i)))))
   assert.ok(
     initial.every((r) => s.dict.some((d) => d.code === r.a) && s.dict.some((d) => d.code === r.b)),
   )
@@ -123,4 +120,48 @@ test('reject unsafe data or malformed requests, validate new relation pairs', ()
   assert.throws(() => db.change('rule', { a: '311', b: '311', check: 'x', kind: 'y' }, 0))
   db.change('rule', { a: '311', b: '100', check: 'x', kind: 'y' }, 0)
   assert.equal(db.state().rules.length, initial.length + 1)
+})
+
+test('variant links exclude absent alternatives but retain missing parts of the same system', () => {
+  for (const id of ['SIM-A-0001', 'SIM-EV-CAB', 'SIM-ROPS', 'SIM-EV-ROPS']) {
+    const { items } = s.boms.find((b) => b.id === id)!
+    for (const item of items) {
+      const rows = links(item, items, initial, idx, [])
+      assert.ok(rows.length && rows.every((r) => r.id && r.n > 0), id + ' ' + code(item))
+    }
+    if (id.includes('EV')) {
+      const bat = items.find((x) => code(x) === '243')!
+      const missing = items.filter((x) => code(x) !== '244')
+      assert.ok(
+        links(bat, missing, initial, idx, []).some(
+          (r) => r.target === '244' && r.status === '清单未列',
+        ),
+      )
+      assert.ok(bundles(bat, items, initial, idx).some((g) => g.exact && g.complete))
+    }
+    if (id.endsWith('ROPS')) {
+      const frame = items.find((x) => code(x) === '461')!
+      assert.deepEqual(
+        links(frame, items, initial, idx, [])
+          .map((e) => e.target)
+          .sort(),
+        ['441', '452', '455', '620'],
+      )
+      assert.ok(
+        links(
+          frame,
+          items.filter((x) => code(x) !== '620'),
+          initial,
+          idx,
+          [],
+        ).some((e) => e.target === '620' && !e.id),
+      )
+    }
+  }
+})
+
+test('user-defined checks stay visible even when the corresponding preset would be filtered', () => {
+  const seat = base.items.find((i) => code(i) === '441')!
+  const rule = { a: '441', b: '461', kind: '自定义', check: '核对补充清单' }
+  assert.equal(links(seat, base.items, [rule], idx, [])[0].status, '清单未列')
 })

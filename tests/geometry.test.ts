@@ -4,36 +4,61 @@ import { articulateHood } from '../src/bonnet.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { generate, initial } from '../server/fixtures.ts'
-import { code } from '../server/domain.ts'
-import { views, assemblies, anchors, pickKeys } from '../src/assemblies.ts'
+import { generate, initial, variants } from '../server/fixtures.ts'
+import { code, electricCodes, dieselCodes } from '../server/domain.ts'
+import { views, assemblies, anchors, pickKeys, isElectric } from '../src/assemblies.ts'
 const data = readFileSync(new URL('../assets/tractor.glb', import.meta.url))
 const glb = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
 const ids = Object.keys(assemblies)
-const groups = glb.scenes[glb.scene].nodes as number[]
-test('Blender binary contains 40 pickable assemblies with finite geometry', () => {
-  assert.equal(data.toString('ascii', 0, 4), 'glTF')
-  assert.equal(data.readUInt32LE(4), 2)
-  assert.equal(data.readUInt32LE(8), data.length)
-  assert.equal(groups.length, 40)
-  assert.deepEqual(groups.map((i) => glb.nodes[i].extras.assembly).sort(), ids.sort())
-  for (const i of groups) {
-    const group = glb.nodes[i]
-    assert.ok(group.children.length)
-    for (const j of group.children) {
-      const node = glb.nodes[j]
-      assert.ok(node.name.startsWith(group.extras.assembly + '_'))
-      const primitive = glb.meshes[node.mesh].primitives[0]
-      const pos = glb.accessors[primitive.attributes.POSITION]
-      assert.ok(pos.count > 2 && pos.min.every(Number.isFinite) && pos.max.every(Number.isFinite))
-      assert.ok(glb.accessors[primitive.indices].count % 3 === 0)
+const baseIds = generate(1)[0].items.map(code)
+const extraIds = [...electricCodes, '461', '452', '620']
+for (const [filename, expected] of [
+  ['tractor', baseIds],
+  ['options', extraIds],
+] as const)
+  test(filename + ' has exactly the required pickable assemblies with finite geometry', () => {
+    const data = readFileSync(new URL('../assets/' + filename + '.glb', import.meta.url))
+    const glb = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
+    const groups = glb.scenes[glb.scene].nodes as number[]
+    assert.ok(!glb.buffers.some((b: { uri?: string }) => b.uri))
+    assert.equal(glb.images?.length ?? 0, 0)
+    assert.equal(glb.cameras?.length ?? 0, 0)
+    if (filename === 'options') assert.ok(data.length < 3 * 1024 * 1024 && glb.meshes.length < 85)
+    assert.equal(data.toString('ascii', 0, 4), 'glTF')
+    assert.equal(data.readUInt32LE(4), 2)
+    assert.equal(data.readUInt32LE(8), data.length)
+    assert.equal(groups.length, expected.length)
+    assert.deepEqual(groups.map((i) => glb.nodes[i].extras.assembly).sort(), expected.toSorted())
+    for (const i of groups) {
+      const group = glb.nodes[i]
+      assert.ok(group.children.length)
+      for (const j of group.children) {
+        const node = glb.nodes[j]
+        assert.ok(node.name.startsWith(group.extras.assembly + '_'))
+        const primitive = glb.meshes[node.mesh].primitives[0]
+        const pos = glb.accessors[primitive.attributes.POSITION]
+        assert.ok(pos.count > 2 && pos.min.every(Number.isFinite) && pos.max.every(Number.isFinite))
+        assert.ok(glb.accessors[primitive.indices].count % 3 === 0)
+      }
     }
-  }
-})
+  })
 test('every simulated BOM position has a system view and individual isolation', () => {
-  const system = new Set(views.slice(1, 6).flatMap((v) => v.codes))
+  const system = new Set([...views.slice(1, 6), views[9]].flatMap((v) => v.codes))
   assert.deepEqual([...system].sort(), ids.sort())
-  for (const b of generate()) assert.deepEqual(b.items.map(code).sort(), ids.sort())
+  assert.deepEqual([...baseIds, ...extraIds].sort(), ids.toSorted())
+  for (const b of generate()) assert.deepEqual(b.items.map(code).sort(), baseIds.toSorted())
+  for (const b of variants()) {
+    const list = b.items.map(code)
+    const ev = b.id.includes('EV')
+    assert.equal(isElectric(list), ev)
+    assert.equal(isElectric([...list, '100']), false)
+    assert.ok(list.every((c) => system.has(c)))
+    assert.equal(list.includes('461'), b.id.endsWith('ROPS'))
+    assert.equal(list.includes('451'), !list.includes('461'))
+    for (const c of electricCodes) assert.equal(list.includes(c), ev)
+    for (const c of dieselCodes) assert.equal(list.includes(c), !ev)
+    assert.equal(pickKeys(9, '243', []).filter((c) => list.includes(c)).length, ev ? 7 : 0)
+  }
   for (const c of ids) assert.deepEqual(pickKeys(7, c, []), [c])
   for (const c of ['320', '340', '477', '455']) assert.equal(anchors[c].length, 3)
 })
@@ -140,7 +165,10 @@ test('tractor stays self contained and within the offline viewer resource budget
 
 test('internal layout keeps running gear and lines in place and excludes exterior components', () => {
   const keep = pickKeys(8, '311', [])
-  assert.equal(keep.length, 33)
-  for (const id of ['311', '391', '392', '100', '541', '570', '482', '422']) assert.ok(keep.includes(id))
+  assert.equal(keep.filter((c) => baseIds.includes(c)).length, 33)
+  assert.ok(electricCodes.every((c) => keep.includes(c)))
+  assert.ok(!keep.includes('461') && !keep.includes('452'))
+  for (const id of ['311', '391', '392', '100', '541', '570', '482', '422'])
+    assert.ok(keep.includes(id))
   for (const id of ['451', '471', '478', '455', '477', '320', '340']) assert.ok(!keep.includes(id))
 })

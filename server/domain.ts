@@ -1,6 +1,6 @@
 import type { Platform, Binding } from './platforms.ts'
 export type Category = { code: string; name: string; module: string; note: string; groupName: string }
-export type Rule = { a: string; b: string; kind: string; check: string }
+export type Rule = { a: string; b: string; kind: string; check: string; preset?: boolean }
 export type Decision = { left: string; right: string; state: string; note: string }
 export type Bom = { id: string; version: string; frozen: string; items: string[] }
 export type Plan = { platformId?: string; name: string; base: Bom; items: string[]; focus: string }
@@ -15,6 +15,15 @@ export type State = {
   rules: Rule[]
   decisions: Decision[]
 }
+
+export const demoCases = [
+  { id: 'SIM-A-0001', title: '柴油驾驶室', focus: '311', frame: false, electric: false },
+  { id: 'SIM-ROPS', title: '柴油安全架', focus: '461', frame: true, electric: false },
+  { id: 'SIM-EV-CAB', title: '纯电驾驶室', focus: '243', frame: false, electric: true },
+  { id: 'SIM-EV-ROPS', title: '纯电安全架', focus: '461', frame: true, electric: true },
+]
+export const electricCodes = '241 242 243 244 245 246 247'.split(' ')
+export const dieselCodes = '100 101 110 220 503 211 212 481'.split(' ')
 
 export const states = ['已验证匹配', '条件匹配', '已知不匹配']
 export const code = (item: string) => (/^\d{3}$/.test(item.slice(4, 7)) ? item.slice(4, 7) : '')
@@ -84,6 +93,32 @@ export function adjacent(c: string, rules: Rule[]) {
     r.a === c ? [{ ...r, target: r.b }] : r.b === c ? [{ ...r, target: r.a }] : [],
   )
 }
+// Do not require the alternative operator station or powertrain on shared components.
+// Keep links to present parts, including mixed lists, and missing items within a subsystem.
+function applicable(c: string, items: string[], rules: Rule[]) {
+  const present = new Set(items.map(code))
+  const ev = present.has('243') && present.has('241') && !present.has('100')
+  return adjacent(c, rules).filter(({ target, preset }) => {
+    if (!preset || present.has(target)) return true
+    if (target === '451' && present.has('461')) return false
+    if (
+      ['461', '452', '620'].includes(target) &&
+      !present.has('461') &&
+      present.has('451') &&
+      !['461', '452', '620'].includes(c)
+    )
+      return false
+    if (ev && dieselCodes.includes(target) && !dieselCodes.includes(c)) return false
+    if (
+      electricCodes.includes(target) &&
+      !electricCodes.includes(c) &&
+      !electricCodes.some((k) => present.has(k)) &&
+      present.has('100')
+    )
+      return false
+    return true
+  })
+}
 export function links(
   source: string,
   items: string[],
@@ -92,7 +127,7 @@ export function links(
   decisions: Decision[],
 ) {
   const refs = idx.byId.get(source) || []
-  const targets = adjacent(code(source), rules)
+  const targets = applicable(code(source), items, rules)
   const current = grouped(items)
   const counts = new Map<string, number>()
   for (const b of refs) for (const id of unique(b.items)) counts.set(id, (counts.get(id) || 0) + 1)
@@ -138,7 +173,7 @@ export function impacts(
 
 // All related positions must come from the same active BOM, including multiplicity.
 export function bundles(source: string, items: string[], rules: Rule[], idx: Index) {
-  const targets = adjacent(code(source), rules).map((e) => e.target)
+  const targets = applicable(code(source), items, rules).map((e) => e.target)
   const wanted = new Set([...targets, code(source)])
   const groups = new Map<string, Bom[]>()
   const signature = (a: string[]) =>

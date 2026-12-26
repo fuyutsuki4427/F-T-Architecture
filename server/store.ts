@@ -3,12 +3,18 @@ import { normalize, tagKey } from './platforms.ts'
 import type { Platform } from './platforms.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { generate, initial } from './fixtures.ts'
+import { generate, initial, variants, variantRules } from './fixtures.ts'
 import { code, pair, states, valid } from './domain.ts'
-import type { Bom, Category, State } from './domain.ts'
+import type { Bom, Category, State, Rule } from './domain.ts'
 const dict: Category[] = JSON.parse(
   readFileSync(new URL('../private/dictionary.json', import.meta.url), 'utf8'),
 ).rows.filter((d: Category) => d.code)
+// Legacy rows predate the preset flag. Only apply variant filtering to unchanged built-ins.
+const defaults = new Map(initial.map((r) => [pair(r.a, r.b), r]))
+function withScope(r: Rule) {
+  const original = defaults.get(pair(r.a, r.b))
+  return original && original.kind === r.kind && original.check === r.check ? { ...r, preset: true } : r
+}
 const has = (c: string) => dict.some((d) => d.code === c)
 function check(ok: unknown, msg = '数据格式有误') {
   if (!ok) throw Error(msg)
@@ -47,6 +53,28 @@ export class Store {
         for (const r of generate())
           if (this.read('boms', r.id)) this.bind('vehicle', r.id, 'demo-' + r.id[4])
         this.put('migration', 'platforms-v1', { done: true })
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    }
+    if (!this.read('migration', 'variants-v1')) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        for (const r of variantRules) {
+          const key = pair(r.a, r.b)
+          if (!this.read('rules', key)) this.put('rules', key, r)
+        }
+        if (demo)
+          for (const bom of variants()) {
+            if (this.read('boms', bom.id) || this.history(bom.id).length) continue
+            this.put('boms', bom.id, bom)
+            const platform = bom.id === 'SIM-ROPS' ? 'demo-A' : 'demo-B'
+            if (this.read('platforms', platform)) this.bind('vehicle', bom.id, platform)
+          }
+        this.put('migration', 'variants-v1', { done: true })
+        if (info) db.exec('UPDATE meta SET rev=rev+1')
         db.exec('COMMIT')
       } catch (e) {
         db.exec('ROLLBACK')
@@ -119,7 +147,7 @@ export class Store {
       platforms: all('platforms').sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
       bindings: all('bindings'),
       plans: all('plans'),
-      rules: all('rules'),
+      rules: all('rules').map(withScope),
       decisions: all('decisions'),
     }
   }
@@ -132,7 +160,10 @@ export class Store {
         this.saveTag(p)
       } else if (action === 'bind') {
         check(p.type === 'part' || p.type === 'vehicle')
-        check(Array.isArray(p.keys) && p.keys.length && p.keys.length <= 1500, '请选取 1 至 1500 个对象')
+        check(
+          Array.isArray(p.keys) && p.keys.length && p.keys.length <= 1500,
+          '请选取 1 至 1500 个对象',
+        )
         const keys = new Set<string>(p.keys)
         const active =
           p.type === 'part'

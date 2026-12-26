@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import url from '../assets/tractor.glb?url'
-import { assemblies, anchors, views, pickKeys } from './assemblies'
+import optionUrl from '../assets/options.glb?url'
+import { assemblies, anchors, views, pickKeys, isElectric } from './assemblies'
 export type Pin = { id: string; x: number; y: number; u: number; v: number; side: number }
 type Settings = {
   selected: string
@@ -18,6 +19,13 @@ type Settings = {
 }
 type Part = { root: T.Object3D; box: T.Box3; point: T.Vector3 }
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
+const electricPaint: Record<string, T.Color> = {
+  paint: new T.Color(0x116aca),
+  stripe: new T.Color(0x65f5fc),
+  enamel: new T.Color(0x0f4189),
+  light: new T.Color(0x28a5fa),
+}
+const underHood = new Set(['100', '131', '110', '481', '503', '241', '242', '243', '244', '245', '246'])
 const shots = [
   v(-6.55, 2.66, 8),
   v(0, 0, 8),
@@ -162,7 +170,8 @@ export function studio(
       const part = parts.get(id)
       if (!part?.root.visible || !available.includes(id)) continue
       const anchor = part.point.clone()
-      if (['320', '340', '455', '477'].includes(id) && cam.position.z < controls.target.z) anchor.z *= -1
+      if (['320', '340', '455', '477'].includes(id) && cam.position.z < controls.target.z)
+        anchor.z *= -1
       const pt = anchor.applyMatrix4(part.root.matrixWorld).project(cam)
       if (Math.abs(pt.x) > 1 || Math.abs(pt.y) > 1) continue
       const x = Math.round(((pt.x + 1) * width) / 2),
@@ -276,6 +285,7 @@ export function studio(
         part.point.z += shift
       }
     }
+    const electric = isElectric(s.available)
     for (const m of picks) {
       const id = m.userData.id,
         mat = m.material,
@@ -286,13 +296,13 @@ export function studio(
       const ghost =
         ((id === '371' && s.selected === '372') ||
           (id === '384' && s.selected === '382') ||
-          (id === '471' && !s.hood && ['100', '131', '110', '481', '503'].includes(s.selected))) &&
+          (id === '471' && !s.hood && underHood.has(s.selected))) &&
         t < 0.48 &&
         s.view !== 7
       mat.transparent = data.alpha < 1 || ghost
       mat.opacity = ghost ? 0.13 : data.alpha
       mat.depthWrite = !mat.transparent
-      mat.color.copy(data.base)
+      mat.color.copy(electric ? (electricPaint[mat.name] ?? data.base) : data.base)
       mat.emissive.copy(data.glow)
       if ((active || changed || linked || id === over) && s.view !== 7) {
         const color = new T.Color(
@@ -316,7 +326,8 @@ export function studio(
       prev.labels !== s.labels ||
       prev.hood !== s.hood ||
       (!views[s.view].codes.length && prev.selected !== s.selected) ||
-      prev.available.join() !== s.available.join()
+      prev.available.join() !== s.available.join() ||
+      (s.view === 6 && prev.targets.join() !== s.targets.join())
     )
       fit(!reset && !!prev && prev.view === s.view)
     else draw()
@@ -372,9 +383,11 @@ export function studio(
         else m.material.dispose()
       }
     })
-  new GLTFLoader().load(
-    url,
-    (gltf) => {
+  const loader = new GLTFLoader()
+  Promise.all([loader.loadAsync(url), loader.loadAsync(optionUrl)]).then(
+    (models) => {
+      const gltf = models[0]
+      gltf.scene.add(...models[1].scene.children)
       if (dead) {
         releaseMeshes(gltf.scene)
         return
@@ -413,8 +426,8 @@ export function studio(
       callbacks.loaded()
       update(state, true)
     },
-    undefined,
-    () => {
+    (error) => {
+      console.error(error)
       if (!dead) callbacks.fail()
     },
   )

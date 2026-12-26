@@ -948,3 +948,33 @@ summary {
 .tools select {
   max-width: 230px;
 }
+
+.casebar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 13px;
+  background: #f4f8fa;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #557083;
+}
+.casebar span {
+  margin-right: 5px;
+}
+.casebar button {
+  background: transparent;
+  font-size: 12px;
+  border: 1px solid transparent;
+  padding: 5px 9px;
+  color: #264856;
+}
+.casebar button:hover {
+  background: #e6eff3;
+}
+.casebar button[aria-pressed='true'] {
+  background: #d9f3ed;
+  border-color: #96d5c8;
+  color: #046752;
+  font-weight: 600;
+}

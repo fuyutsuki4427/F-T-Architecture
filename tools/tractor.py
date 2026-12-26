@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from math import pi, sin, cos
 from mathutils import Vector as V
+from mathutils.bvhtree import BVHTree
 
 out = Path(__file__).resolve().parent.parent
 (out / "work").mkdir(exist_ok=True)
@@ -15,8 +16,38 @@ scene.unit_settings.system = "METRIC"
 scene.render.fps = 30
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(out / "tools"))
-from model.geometry import materials, pieces
-from model import wheels, driveline, engine, bonnet, cab, hitch  # noqa: F401
+from model.geometry import materials, pieces  # noqa: E402
+from model import wheels, driveline, engine, bonnet, cab, hitch  # noqa: E402, F401
+
+options = "--options" in sys.argv
+rops = "--rops" in sys.argv
+ev = "--electric" in sys.argv
+name = "tractor"
+expected = 40
+if options and (rops or ev):
+    raise ValueError("Use --options alone for the shared supplemental asset")
+if options:
+    pieces.clear()
+    name, expected = "options", 10
+if options or rops:
+    from model import rops as frame  # noqa: F401
+
+    if not options:
+        name += "-rops"
+        expected += 2
+if options or ev:
+    from model import electric  # noqa: F401
+
+    if not options:
+        name += "-ev"
+        expected -= 1
+        for k, h in {"paint": "116ACA", "stripe": "65F5FC", "enamel": "0F4189", "light": "28A5FA"}.items():
+            rgb = tuple(((int(h[i : i + 2], 16) / 255 + 0.055) / 1.055) ** 2.4 for i in (0, 2, 4)) + (1,)
+            materials[k].diffuse_color = rgb
+            materials[k].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = rgb
+if rops or ev:
+    exclude = ({"451"} if rops else set()) | (set("100 101 110 220 503 211 212 481".split()) if ev else set())
+    pieces = {key: values for key, values in pieces.items() if key[0] not in exclude}
 
 # Name the assemblies for picking and use separately editable meshes by finish.
 groups = {}
@@ -52,7 +83,6 @@ for (c, k), (v, f, smooth) in sorted(pieces.items()):
     ob.parent = groups[c]
     ob.data.materials.append(materials[k])
 # Short-range corner occlusion stored in glTF vertex colors; independent of viewer lighting.
-from mathutils.bvhtree import BVHTree
 
 vs, fs = [], []
 for obj in scene.objects:
@@ -93,7 +123,7 @@ for obj in [] if "--draft" in sys.argv else scene.objects:
         ao = max(0.32, 1 - shadow / (0.001 + total) * 0.83)
         colors.data[pt.index].color = (ao, ao, ao, 1)
 
-assert len(groups) == 40, len(groups)
+assert len(groups) == expected, len(groups)
 print("Assembly count:", len(groups), "Surface batches:", len(pieces))
 for area in bpy.context.screen.areas:
     if area.type == "VIEW_3D":
@@ -107,7 +137,14 @@ for area in bpy.context.screen.areas:
 bpy.context.preferences.filepaths.save_version = 0
 
 bpy.ops.export_scene.gltf(
-    filepath=str(out / ("work/preview.glb" if "--draft" in sys.argv else "assets/tractor.glb")),
+    filepath=str(
+        out
+        / (
+            "work/preview.glb"
+            if "--draft" in sys.argv
+            else ("work/" if rops or ev else "assets/") + name + ".glb"
+        )
+    ),
     export_format="GLB",
     export_extras=True,
     export_vertex_color="ACTIVE",
@@ -117,12 +154,19 @@ bpy.ops.export_scene.gltf(
     export_lights=False,
 )
 
-if "--draft" not in sys.argv or "--preview" in sys.argv:
+if not options and ("--draft" not in sys.argv or "--preview" in sys.argv):
     from model.studio import rig, hinge_rig
 
     rig(scene, materials)
     hinge_rig(scene, groups)
     bpy.ops.wm.save_as_mainfile(
-        filepath=str(out / ("work/TA-preview.blend" if "--preview" in sys.argv else "work/TA-40.blend")),
+        filepath=str(
+            out
+            / (
+                "work/TA-preview.blend"
+                if "--preview" in sys.argv
+                else ("work/" + name + ".blend" if rops or ev else "work/TA-40.blend")
+            )
+        ),
         compress=True,
     )

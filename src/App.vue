@@ -34,6 +34,7 @@ import type { Platform } from '../server/platforms.ts'
 import {
   code,
   parse,
+  demoCases,
   diff,
   indexBoms,
   links,
@@ -126,6 +127,12 @@ function select(id: string) {
 function pin(c: string) {
   select(code(focus.value) === c ? focus.value : items.value.find((v) => code(v) === c) || focus.value)
 }
+const example = (id: string) => (d.value.demo ? demoCases.find((c) => c.id === id) : undefined)
+const examples = computed(() => (d.value.demo ? demoCases.filter((c) => find(c.id)) : []))
+function openExample(id: string) {
+  const bom = find(id)
+  if (bom) load(bom)
+}
 function load(bom: Bom, p?: Plan, force = false) {
   if (dirty.value && !force && !confirm('当前方案有未保存的修改，确定离开吗？')) return
   base.value = bom
@@ -135,7 +142,11 @@ function load(bom: Bom, p?: Plan, force = false) {
   planName.value = p?.name || bom.id + ' · 方案 01'
   dirty.value = false
   undo.value = []
-  focus.value = p?.focus || items.value.find((x) => code(x) === '311') || items.value[0] || ''
+  focus.value =
+    p?.focus ||
+    items.value.find((x) => code(x) === (example(bom.id)?.focus || '311')) ||
+    items.value[0] ||
+    ''
   tab.value = '结构示意'
   go(0)
 }
@@ -322,7 +333,10 @@ const tableBoms = computed(() =>
   d.value.boms.filter(
     (r) =>
       (libTag.value === '*' || libTag.value === vehicleTag(r.id)) &&
-      (match(r.id + ' ' + r.version + ' ' + tagName(vehicleTag(r.id))) || r.items.some((x) => match(x))),
+      (match(
+        r.id + ' ' + (example(r.id)?.title || '') + ' ' + r.version + ' ' + tagName(vehicleTag(r.id)),
+      ) ||
+        r.items.some((x) => match(x))),
   ),
 )
 const parts = computed(() =>
@@ -605,7 +619,7 @@ const referenceList = computed(() =>
     d.value.boms.filter(
       (r) =>
         (refTag.value === '*' || refTag.value === vehicleTag(r.id)) &&
-        match(r.id + ' ' + tagName(vehicleTag(r.id)), key.value),
+        match(r.id + ' ' + (example(r.id)?.title || '') + ' ' + tagName(vehicleTag(r.id)), key.value),
     ),
   ),
 )
@@ -646,7 +660,7 @@ watch([sourceScope, key], () => (limit.value = 100))
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.4</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.5</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
@@ -717,7 +731,20 @@ watch([sourceScope, key], () => (limit.value = 100))
                     <div class="legend"><i></i>当前总成 <i></i>直接关联 <i></i>已变更</div>
                   </div>
                   <div>
+                    <div class="casebar" v-if="examples.length" aria-label="模拟案例">
+                      <span>模拟案例</span>
+                      <button
+                        v-for="c in examples"
+                        :key="c.id"
+                        :aria-pressed="base.id === c.id"
+                        :title="c.id"
+                        @click="openExample(c.id)"
+                      >
+                        {{ c.title }}
+                      </button>
+                    </div>
                     <Machine
+                      :reference="base.id"
                       :selected="code(focus)"
                       :available="source"
                       :targets="edges.map((e) => e.target)"
@@ -988,7 +1015,8 @@ watch([sourceScope, key], () => (limit.value = 100))
             </select>
             <span class="muted"
               >共
-              {{ [0, tableBoms.length, parts.length, comp.length, filteredRules.length][page] }} 条</span
+              {{ [0, tableBoms.length, parts.length, comp.length, filteredRules.length][page] }}
+              条</span
             >
           </div>
           <div class="scroll library">
@@ -1210,7 +1238,8 @@ watch([sourceScope, key], () => (limit.value = 100))
                       <td>
                         {{ r.id
                         }}<small
-                          >{{ tagName(origin(r.id)) }} · {{ platforms.relation(r.id, importTag) }}</small
+                          >{{ tagName(origin(r.id)) }} ·
+                          {{ platforms.relation(r.id, importTag) }}</small
                         >
                       </td>
                       <td>{{ name(r.c) }}</td>
@@ -1290,7 +1319,7 @@ watch([sourceScope, key], () => (limit.value = 100))
             </button>
           </template>
           <template v-if="dialog === '选择参考整机' || dialog === '打开方案'">
-            <input v-model="key" placeholder="输入整机代号或方案名" />
+            <input v-model="key" placeholder="输入整机代号、案例名或方案名" />
             <template v-if="dialog === '选择参考整机'">
               <select v-model="refTag" aria-label="参考整机平台">
                 <option value="*">全部平台 · 目标平台优先</option>
@@ -1298,10 +1327,9 @@ watch([sourceScope, key], () => (limit.value = 100))
                 <option v-for="t in d.platforms" :value="t.id">{{ t.name }}</option>
               </select>
               <div v-for="r in referenceList.slice(0, 80)" class="entry">
-                <span class="labelTag">{{ tagName(vehicleTag(r.id)) }}</span> <b>{{ r.id }}</b>{{
-                  r.version
-                }}
-                · {{ r.items.length }} 项<span class="fill"></span
+                <span class="labelTag">{{ tagName(vehicleTag(r.id)) }}</span>
+                <b>{{ r.id }} {{ example(r.id)?.title }}</b
+                >{{ r.version }} · {{ r.items.length }} 项<span class="fill"></span
                 ><button @click="load(r)">以此创建</button>
               </div>
               <small>显示前 80 条，输入完整编号可定位更多配置。</small></template
@@ -1558,7 +1586,10 @@ watch([sourceScope, key], () => (limit.value = 100))
           >
           <template v-if="dialog === '使用说明'"
             ><h3>1　选择基准</h3>
-            <p>点击参考整机编码切换配置。模拟库中所有 DM 图号均为合成数据。</p>
+            <p>
+              点击参考整机编码切换配置。模拟库的案例栏可切换柴油、纯电的驾驶室和安全架配置。DM
+              图号均为合成数据。
+            </p>
             <h3>平台标签</h3>
             <p>
               在「平台标签」登记名称和可选图号前缀。在整机库、总成库点击标签或多选批量标注。方案默认沿用参考整机平台，点击目标平台可切换。跨平台借用仍可选，使用记录仅作为参考。
