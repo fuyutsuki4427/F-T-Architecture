@@ -45,6 +45,8 @@ def run():
             state=request(url)
             assert len(state['boms'])==600 and state['demo'] and not state['plans']
             assert b'/assets/' in request(url,'/')
+            glb,=(folder/'web/assets').glob('*.glb')
+            assert request(url,'/assets/'+glb.name)==glb.read_bytes()
             request(url,origin='https://outside.invalid',status=403)
             request(url,'/private/dictionary.json',status=404)
             request(url,'/api/change',{'action':'retire','rev':0,'payload':{'id':'SIM-A-0001'}},origin='https://outside.invalid',status=403)

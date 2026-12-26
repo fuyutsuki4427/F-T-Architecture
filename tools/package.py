@@ -16,13 +16,13 @@ lic=root/'work/NODE-LICENSE.txt'
 assert lic.stat().st_size>50000
 files=['package.json','启动模拟版.cmd','启动正式库.cmd','private/dictionary.json','web/index.html','docs/快速开始.md','docs/内网部署.md']
 files+=['server/'+n+'.ts' for n in ['domain','main','fixtures','store']]
-files+=[p.relative_to(root).as_posix() for p in (root/'web/assets').iterdir() if p.suffix in ('.css','.js')]
+files+=[p.relative_to(root).as_posix() for p in (root/'web/assets').iterdir() if p.suffix in ('.css','.js','.glb')]
 with zipfile.ZipFile(out/(name+'.zip'),'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
  for f in files:
   z.write(root/f,name+'/'+f)
  z.write(node,name+'/runtime/node.exe')
  z.write(lic,name+'/runtime/LICENSE.txt')
- for m in ['vue','@vue/runtime-core','@vue/runtime-dom','@vue/reactivity','@vue/shared','lucide-vue-next']:
+ for m in ['vue','@vue/runtime-core','@vue/runtime-dom','@vue/reactivity','@vue/shared','lucide-vue-next','three']:
   z.write(root/'node_modules'/m/'LICENSE',name+'/licenses/'+m.replace('/','-')+'.txt')
  z.writestr(name+'/使用说明.txt',b'\xef\xbb\xbf'+(root/'docs/快速开始.md').read_bytes())
 print(out/(name+'.zip'))

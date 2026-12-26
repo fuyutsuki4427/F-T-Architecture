@@ -1,156 +1,515 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-const p = defineProps<{ selected: string; available: string[]; targets: string[]; changed: string[] }>()
-const emit = defineEmits<{ select: [string] }>()
-const labels: [string, string, number, number, number, number][] = [
-  ['131', '散热系', 198, 131, 75, 64],
-  ['100', '发动机', 283, 121, 216, 23],
-  ['451', '驾驶室', 422, 72, 531, 23],
-  ['561', '后悬挂', 583, 161, 683, 94],
-  ['311', '前桥', 240, 189, 76, 166],
-  ['320', '前轮', 255, 221, 120, 242],
-  ['372', '变速箱', 386, 178, 365, 249],
-  ['340', '后轮', 545, 204, 657, 230],
-]
-const visible = computed(() => labels.filter((d) => p.available.includes(d[0])))
-const tone = (c: string) =>
-  c === p.selected ? 'active' : p.changed.includes(c) ? 'altered' : p.targets.includes(c) ? 'linked' : ''
+import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
+import { Expand, Shrink, RotateCcw, Tags, Box, Focus } from 'lucide-vue-next'
+import { assemblies, views, pickKeys } from './assemblies'
+import type { Pin, studio } from './studio'
+import MachineFlat from './MachineFlat.vue'
+const p = defineProps<{
+  selected: string
+  available: string[]
+  targets: string[]
+  changed: string[]
+  items: string[]
+  focus: string
+}>()
+const emit = defineEmits<{ select: [string]; choose: [string] }>()
+const canvas = ref<HTMLCanvasElement>(),
+  ready = ref(false),
+  failed = ref(false),
+  big = ref(false),
+  pins = ref<Pin[]>([])
+const view = ref(0),
+  labels = ref(true),
+  explode = ref(0),
+  shot = ref(0)
+const over = ref(''),
+  left = ref(0),
+  top = ref(0)
+const short = (id: string) => assemblies[id]?.[0] || '未建模'
+const choices = computed(() => [...new Set(p.available)].filter((c) => assemblies[c]))
+const coverage = computed(() =>
+  pickKeys(view.value, p.selected, p.targets).filter((c) => choices.value.includes(c)),
+)
+const tone = (id: string) =>
+  id === p.selected
+    ? 'chosen3'
+    : p.changed.includes(id)
+      ? 'modified3'
+      : p.targets.includes(id)
+        ? 'related3'
+        : ''
+let engine: ReturnType<typeof studio> | undefined,
+  dead = false
+function sync() {
+  engine?.update({
+    selected: p.selected,
+    available: p.available,
+    targets: p.targets,
+    changed: p.changed,
+    view: view.value,
+    explode: explode.value,
+    labels: labels.value,
+  })
+}
+function switchTo(i: number) {
+  const candidate = views[i].codes.find((c) => p.available.includes(c))
+  if (candidate && i > 0 && i < 6 && !views[i].codes.includes(p.selected)) emit('select', candidate)
+  view.value = i
+  explode.value = [0, 28, 49, 20, 23, 0, 24, 0][i] || 0
+  shot.value = 0
+  over.value = ''
+  engine?.reset(0)
+}
+function locate(ev: Event) {
+  const id = (ev.target as HTMLSelectElement).value,
+    c = id.slice(4, 7)
+  if (view.value === 0 && !['451', '471', '477', '478', '455', '320', '340', '220'].includes(c)) {
+    const i = views.findIndex((v, i) => i > 0 && v.codes.includes(c))
+    if (i > 0) switchTo(i)
+  }
+  emit('choose', id)
+}
+function shotChange(ev: Event) {
+  shot.value = Number((ev.target as HTMLSelectElement).value)
+  engine?.reset(shot.value)
+}
+function escape(e: KeyboardEvent) {
+  if (e.key === 'Escape') big.value = false
+}
+function fallback() {
+  failed.value = true
+  big.value = false
+  engine?.dispose()
+  engine = undefined
+}
+watch(
+  () => p.selected,
+  (c) => {
+    if (!assemblies[c]) {
+      if (view.value >= 6) switchTo(0)
+      return
+    }
+    if (view.value < 6 && !views[view.value].codes.includes(c)) {
+      const i = views.findIndex((v, i) => i > 0 && v.codes.includes(c))
+      if (i > 0) {
+        view.value = i
+        explode.value = [0, 28, 49, 20, 23, 0][i]
+        shot.value = 0
+        engine?.reset(0)
+      }
+    }
+  },
+)
+watch(
+  [view, explode, labels, () => p.selected, () => p.available, () => p.targets, () => p.changed],
+  sync,
+)
+onMounted(async () => {
+  window.addEventListener('keydown', escape)
+  try {
+    const mod = await import('./studio')
+    if (!canvas.value || dead) return
+    engine = mod.studio(canvas.value, {
+      select: (c) => emit('select', c),
+      loaded: () => (ready.value = true),
+      fail: fallback,
+      pins: (layout) => (pins.value = layout),
+      hover: (id, x, y) => {
+        over.value = id
+        left.value = Math.max(4, Math.min(x + 13, (canvas.value?.clientWidth || 0) - 162))
+        top.value = y < 50 ? y + 12 : y - 39
+      },
+    })
+    sync()
+  } catch (e) {
+    console.error(e)
+    fallback()
+  }
+})
+onBeforeUnmount(() => {
+  dead = true
+  window.removeEventListener('keydown', escape)
+  engine?.dispose()
+})
 </script>
 <template>
-  <svg viewBox="0 0 760 273" aria-label="整机结构示意，点击标注选择总成">
-    <defs>
-      <linearGradient id="paint" x2="0.25" y2="1">
-        <stop stop-color="#6caba2" />
-        <stop offset=".5" stop-color="#41877b" />
-        <stop offset="1" stop-color="#1c524e" />
-      </linearGradient>
-      <linearGradient id="glass" x2=".4" y2="1">
-        <stop stop-color="#d9eef5" />
-        <stop offset="1" stop-color="#86acb6" />
-      </linearGradient>
-      <linearGradient id="metal" x2=".7" y2="1">
-        <stop stop-color="#eaf0ed" />
-        <stop offset="1" stop-color="#879ba3" />
-      </linearGradient>
-      <g id="wheel" stroke="#263641">
-        <circle r="69" fill="#283b47" />
-        <g v-for="n in 28" :key="n" :transform="'rotate(' + (n * 360) / 28 + ')'">
-          <path d="M-6 -63L-9 -70L-4 -74H6L8 -69L6 -63" fill="#344856" />
-          <path d="M-6 -68L-3 -71H5" stroke="#607581" fill="none" />
-        </g>
-        <circle r="60" fill="none" stroke="#526774" stroke-width="2" />
-        <circle r="52" fill="none" stroke="#1d2b33" stroke-width="2" />
-        <circle r="42" fill="url(#metal)" stroke-width="3" />
-        <circle r="35" fill="#708998" />
-        <circle r="30" fill="url(#metal)" />
-        <circle
-          v-for="i in 10"
+  <div v-if="failed" class="blueprint">
+    <MachineFlat
+      :selected="selected"
+      :available="available"
+      :targets="targets"
+      :changed="changed"
+      @select="emit('select', $event)"
+    />
+    <small>三维加载失败 · 已回退到二维示意，请检查 WebGL 2 和模型文件</small>
+  </div>
+  <section v-else :class="['viewer', { big }]">
+    <div class="viewerTop">
+      <select
+        aria-label="系统视图"
+        class="system"
+        :value="view"
+        @change="switchTo(Number(($event.target as HTMLSelectElement).value))"
+      >
+        <option
+          v-for="(v, i) of views"
           :key="i"
-          cx="0"
-          cy="-19"
-          r="2.3"
-          fill="#455766"
-          :transform="'rotate(' + 36 * i + ')'"
-        />
-        <circle r="12" fill="#4c6675" />
-        <circle r="8" fill="#889eaa" />
-      </g>
-    </defs>
-    <path stroke="#bccdd1" stroke-dasharray="5 3" d="M143 238h469M238 229v16m267-16v16" />
-    <ellipse cx="386" cy="236" rx="216" ry="4" fill="#203445" opacity=".12" />
-    <g stroke="#263c46" stroke-width="2" stroke-linejoin="round">
-      <path fill="#4c606a" d="M174 155h72l66-27 92 7 47 14 89-14v53l-141 7-65-8-160 4z" />
-      <path d="M183 173h-31l-4-23h38v35" fill="#425561" />
-      <path d="M157 156h25m-24 5h24m-23 5h23" stroke="#90a2aa" />
-      <path
-        d="M575 149l18 15 4 36h-11l-5-28-26-9m7 5 45 33 5-4m-46-56 31 5"
-        fill="none"
-        stroke-width="5"
-      />
-      <path fill="url(#glass)" stroke-width="5" d="M350 131l27-92 115 1 15 86-76 29h-75z" />
-      <path fill="#f6ffff" opacity=".38" stroke="none" d="M382 44h25l-42 78zm38 0h10l-32 87h-17z" />
-      <path d="M375 131l-2-8 14-4 10 26h-9m21-18 9-12-5-29q3-6 10-4l10 38-3 15h-21z" fill="#384a53" />
-      <path
-        d="M394 134l-13-28m-11 5 23-10m3-60-16 94m71-94 4 83m30-84 10 54m-124 30h81"
-        fill="none"
-        stroke-width="4"
-      />
-      <path d="M361 40l12-10h120l15 10-3 6-142-2z" fill="url(#paint)" />
-      <rect x="381" y="35" width="19" height="5" rx="2" fill="#fcf4d5" />
-      <rect x="475" y="35" width="18" height="5" rx="2" fill="#fcf4d5" />
-      <path d="M476 29v-9h10v9z" fill="#e9a04b" />
-      <path d="M358 55h-16v29h8v-23h14m-15 40h-13V61l-3-6 8-4 5 8z" fill="#354a54" />
-      <path d="M354 101q-113-5-155 10l-12 15v42h58l37-14h77z" fill="url(#paint)" />
-      <path d="M197 119l135-9 11 5-141 11" stroke="none" fill="#cbe4b1" />
-      <path d="M201 130l132-10-7 24-128 11" fill="#234b50" />
-      <path v-for="n in 13" :key="n" :d="'M' + (215 + n * 8) + ' 130l-4 14'" stroke="#517378" />
-      <path d="M188 127l17-3 10 8-26 3z" fill="#fff7d8" />
-      <path d="M355 135h79l-10 28h-69z" fill="url(#paint)" />
-      <path d="M352 162v42h47v-42m-55 13h61m-61 15h61m-61 14h61" stroke-width="4" fill="none" />
-      <path d="M286 157h49v40h-39l-16-13z" fill="#4f6572" />
-      <path d="M301 165h24m-20 7h22m-22 7h22" stroke="#8da2aa" />
-      <path d="M412 164q8-95 119-89l47 16 4 10-55-9q-86-4-102 74z" fill="url(#paint)" />
-      <path d="M557 88h17v10h-17z" fill="#d76844" />
-      <use href="#wheel" transform="translate(506 163)" />
-      <path d="M183 182q17-88 113-31l9 16q-77-50-122 15" fill="url(#paint)" />
-      <use href="#wheel" transform="translate(240 186) scale(.69)" />
-    </g>
-    <g
-      v-for="[c, t, x, y, l, h] in visible"
-      :key="c"
-      tabindex="0"
-      role="button"
-      :aria-label="t"
-      @keydown.enter="emit('select', c)"
-      @click="emit('select', c)"
-      :class="['pin', tone(c)]"
-    >
-      <path
-        :d="'M' + x + ' ' + y + ' L' + (x + l) / 2 + ' ' + h + ' H' + l"
-        fill="none"
-        stroke="var(--line)"
-        stroke-width="1.5"
-      />
-      <circle :cx="x" :cy="y" r="10" fill="var(--line)" opacity=".27" />
-      <circle :cx="x" :cy="y" r="5.5" fill="var(--line)" stroke="white" stroke-width="2" />
-      <rect
-        :x="l - 49"
-        :y="h - 14"
-        width="98"
-        height="28"
-        rx="5"
-        fill="var(--bg)"
-        stroke="var(--line)"
-      />
-      <text :x="l" :y="h + 5" text-anchor="middle" font-size="14" font-weight="600" fill="var(--fg)">
-        {{ c }} {{ t }}
-      </text>
-    </g>
-  </svg>
+          :value="i"
+          :disabled="!pickKeys(i, p.selected, p.targets).some((c) => choices.includes(c))"
+        >
+          {{ v.title }}
+        </option>
+      </select>
+      <select class="locate" :title="focus" aria-label="选择总成定位" :value="p.focus" @change="locate">
+        <option v-for="(id, i) in items" :key="i" :value="id">
+          {{ id.slice(4, 7) }} {{ short(id.slice(4, 7))
+          }}{{ available.filter((c) => c === id.slice(4, 7)).length > 1 ? ' · ' + id : '' }}
+        </option>
+      </select>
+      <span class="grow"></span>
+      <button
+        title="显示或隐藏标注"
+        aria-label="显示或隐藏标注"
+        :aria-pressed="labels"
+        @click="labels = !labels"
+      >
+        <Tags />
+      </button>
+      <button
+        title="单独查看当前总成"
+        aria-label="单独查看当前总成"
+        :aria-pressed="view === 7"
+        :disabled="!assemblies[selected]"
+        @click="switchTo(view === 7 ? 0 : 7)"
+      >
+        <Focus />
+      </button>
+      <button title="恢复整车视角" aria-label="恢复整车视角" @click="switchTo(0)"><RotateCcw /></button>
+      <button :title="big ? '退出大图' : '放大查看'" aria-label="切换大图" @click="big = !big">
+        <Shrink v-if="big" /><Expand v-else />
+      </button>
+    </div>
+    <div class="stage">
+      <canvas
+        ref="canvas"
+        :class="{ point: over }"
+        aria-label="三维拖拉机，左键旋转、右键平移、滚轮缩放"
+      ></canvas>
+      <div class="center" v-if="!ready">加载本地三维模型…</div>
+      <div class="center" v-else-if="!coverage.length">当前清单没有该视图的可用几何</div>
+      <svg class="leaders" width="100%" height="100%" v-if="labels">
+        <g v-for="pin in pins" :class="tone(pin.id)">
+          <path
+            :d="
+              'M' +
+              pin.x +
+              ' ' +
+              pin.y +
+              ' L' +
+              (pin.u +
+                (pin.side ? -1 : 1) *
+                  (pin.side
+                    ? Math.min(128, (pin.u - pin.x) * 0.64)
+                    : Math.min(128, (pin.x - pin.u) * 0.64))) +
+              ' ' +
+              pin.v +
+              ' H' +
+              pin.u
+            "
+          />
+          <circle :cx="pin.x" :cy="pin.y" r="7" fill="currentColor" opacity=".24" />
+          <circle :cx="pin.x" :cy="pin.y" r="3.2" stroke="#e6fbff" fill="currentColor" />
+        </g>
+      </svg>
+      <button
+        v-for="pin in pins"
+        :key="pin.id"
+        :class="['callout', tone(pin.id)]"
+        :style="{
+          left: pin.u + 'px',
+          top: pin.v + 'px',
+          transform: 'translate(' + (pin.side ? '-100%' : '0') + ',-50%)',
+        }"
+        @click="emit('select', pin.id)"
+      >
+        <b>{{ pin.id }}</b
+        >{{ short(pin.id) }}
+      </button>
+      <div class="tip3" v-if="over" :style="{ left: left + 'px', top: top + 'px' }">
+        {{ over }} · {{ short(over) }}
+      </div>
+      <div class="stamp">
+        <Box /> {{ new Set(coverage).size }} / {{ new Set(available).size }} 类 · 示意模型
+      </div>
+      <div class="hint3" v-if="!assemblies[selected]">当前分类暂无几何</div>
+      <div v-else class="hint3">拖动旋转 · 滚轮缩放</div>
+    </div>
+    <div class="viewerFoot">
+      <select aria-label="观察方向" :value="shot" @change="shotChange">
+        <option v-for="(s, i) in ['前侧轴测', '左视', '正视', '俯视', '后侧']" :value="i">
+          {{ s }}
+        </option>
+      </select>
+      <span class="grow"></span>
+      <label
+        >拆分<input
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          aria-label="拆分程度"
+          v-model.number="explode"
+          :disabled="view === 7"
+        /><b>{{ explode }}%</b></label
+      >
+    </div>
+    <div class="strip">
+      <button
+        v-for="(v, i) in views.slice(0, 7)"
+        :class="{ cur: view === i }"
+        :disabled="!pickKeys(i, p.selected, p.targets).some((c) => choices.includes(c))"
+        @click="switchTo(i)"
+      >
+        {{ v.title }}
+      </button>
+    </div>
+  </section>
 </template>
 <style scoped>
-.pin {
-  --line: #94a8b4;
-  --bg: #fff;
-  --fg: #43576b;
+.viewer {
+  background: radial-gradient(ellipse at 49% 42%, #30495a 0%, #162d3f 53%, #0a1929 100%);
+  display: flex;
+  flex-direction: column;
+  color: #d9e7ef;
+  isolation: isolate;
+}
+.viewer.big {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  padding: 10px;
+}
+.viewerTop,
+.viewerFoot,
+.strip,
+.viewerFoot label,
+.stamp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.viewerTop {
+  padding: 12px 13px 0;
+}
+.viewerFoot {
+  padding: 5px 14px 12px;
+  font-size: 12px;
+}
+.viewerFoot input {
+  accent-color: #44dab4;
+  padding: 0;
+  width: clamp(70px, 10vw, 145px);
   cursor: pointer;
 }
-.linked {
-  --line: #47aa90;
-  --bg: #ecfaf5;
-  --fg: #167560;
+.viewerFoot b {
+  width: 35px;
+  text-align: right;
+  font: 12px Consolas;
 }
-.altered {
-  --line: #d49942;
-  --bg: #fff6dd;
-  --fg: #95500d;
+.grow {
+  flex: 1;
 }
-.active,
-.pin:hover,
-.pin:focus {
-  --line: #05816c;
-  --bg: #067e69;
-  --fg: #fff;
-  outline: none;
+.viewer select,
+.viewer button {
+  color: #d7e8f0;
+  background: #223a4a;
+  border: 1px solid #415968;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 6px;
+  line-height: 1.5;
+  cursor: pointer;
+  max-width: 148px;
+}
+.viewer select {
+  padding: 5px 6px;
+}
+.viewer select.system {
+  color: #88f0d7;
+  font-weight: 600;
+  width: 104px;
+}
+.viewer button:hover:not(:disabled),
+.viewer [aria-pressed='true'] {
+  background: #255758;
+  border-color: #71cbb7;
+  color: #b6ffed;
+}
+.stage {
+  position: relative;
+  min-height: 0;
+  height: clamp(300px, 24vw, 437px);
+}
+.big .stage {
+  flex: 1;
+  height: auto;
+}
+.stage canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.stage canvas.point {
+  cursor: pointer;
+}
+.stage canvas:active {
+  cursor: grabbing;
+}
+.center {
+  position: absolute;
+  inset: 48% 0 auto;
+  text-align: center;
+  pointer-events: none;
+}
+.leaders {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #a1b7ca;
+}
+.leaders path {
+  stroke: currentColor;
+  stroke-width: 1;
+  fill: none;
+  opacity: 0.82;
+}
+.leaders .chosen3 {
+  color: #54ffce;
+}
+.leaders .related3 {
+  color: #70b8ff;
+}
+.leaders .modified3 {
+  color: #ffb741;
+}
+.viewer .callout {
+  position: absolute;
+  text-align: center;
+  background: #132637ee;
+  color: #e3ecf5;
+  border-color: #557184;
+  gap: 5px;
+  padding: 4px 7px;
+  font-size: 12px;
+  box-shadow: 0 3px 12px #0002;
+}
+.callout b {
+  font: 600 11px Consolas;
+  color: #a3c0d0;
+}
+.callout.chosen3 {
+  background: #086b5e;
+  color: #fff;
+  border-color: #4af6c1;
+}
+.chosen3 b {
+  color: #7ffed3;
+}
+.callout.modified3 {
+  border-color: #f0ab45;
+  color: #ffd48d;
+}
+.modified3 b {
+  color: #ffbf67;
+}
+.callout.related3 {
+  border-color: #509ad3;
+  color: #d4edff;
+}
+.related3 b {
+  color: #7acbff;
+}
+.tip3 {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12px;
+  background: #07111af5;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: #bcf5f9;
+}
+.stamp,
+.hint3 {
+  position: absolute;
+  font-size: 11px;
+  bottom: 2px;
+  color: #a1bbcb;
+  pointer-events: none;
+}
+.stamp {
+  left: 14px;
+}
+.stamp svg {
+  width: 13px;
+  height: 13px;
+}
+.hint3 {
+  right: 15px;
+}
+.strip {
+  gap: 4px;
+  overflow: auto;
+  background: #0a1c2ba6;
+  border-top: 1px solid #405462;
+  padding: 7px 10px;
+}
+.strip button {
+  flex: 1;
+  padding: 5px 6px;
+  color: #b3c9d8;
+  background: none;
+  border-color: transparent;
+}
+.strip button.cur {
+  background: #21695e;
+  color: #fff;
+}
+.big .strip {
+  justify-content: center;
+}
+@media (max-width: 1140px) {
+  .viewerTop select {
+    width: 104px;
+  }
+  .viewerTop {
+    gap: 3px;
+  }
+  .viewer .callout {
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+  .strip {
+    gap: 0;
+    padding: 6px;
+  }
+  .strip button {
+    padding: 4px;
+  }
+}
+@media (max-width: 500px) {
+  .viewerTop select {
+    width: 90px;
+  }
+  .viewerTop {
+    padding: 10px 6px 0;
+  }
+  .stage {
+    height: 254px;
+  }
+  .hint3 {
+    display: none;
+  }
 }
 </style>

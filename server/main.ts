@@ -45,16 +45,18 @@ const server = createServer(async (req, res) => {
       if (/^\/api\/history\/[A-Za-z0-9_.-]+$/.test(path))
         return reply(200, db.history(path.split('/').pop()!))
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (file !== 'index.html' && !/^assets\/[\w.-]+\.(js|css)$/.test(file))
+      if (file !== 'index.html' && !/^assets\/[\w.-]+\.(js|css|glb)$/.test(file))
         return reply(404, '无此资源')
       const data = readFileSync(resolve(root, 'web', file))
       res.writeHead(200, {
         'Content-Type':
           (
-            { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' } as Record<
-              string,
-              string
-            >
+            {
+              '.html': 'text/html',
+              '.css': 'text/css',
+              '.glb': 'model/gltf-binary',
+              '.js': 'text/javascript',
+            } as Record<string, string>
           )[extname(file)] + '; charset=utf-8',
       })
       res.end(data)

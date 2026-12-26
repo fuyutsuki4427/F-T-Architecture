@@ -113,9 +113,10 @@ function go(i: number) {
 watch([q, group], () => (size.value = 60))
 function select(id: string) {
   focus.value = id
+  tab.value = '结构示意'
 }
 function pin(c: string) {
-  select(items.value.find((v) => code(v) === c) || focus.value)
+  select(code(focus.value) === c ? focus.value : items.value.find((v) => code(v) === c) || focus.value)
 }
 function load(bom: Bom, p?: Plan, force = false) {
   if (dirty.value && !force && !confirm('当前方案有未保存的修改，确定离开吗？')) return
@@ -164,7 +165,7 @@ onMounted(async () => {
     failure.value = String(e)
   }
 })
-window.addEventListener('keydown', event => {
+window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') pop()
 })
 window.onbeforeunload = (e) => {
@@ -400,7 +401,7 @@ const pos = ref(0)
 const set = computed(() => options.value[pos.value])
 const checked = ref<string[]>([])
 const paths = computed(() => followPaths(changed.value, source.value, d.value.rules))
-function chooseSet(ev:Event) {
+function chooseSet(ev: Event) {
   pos.value = Number((ev.target as HTMLSelectElement).value)
   checked.value = []
 }
@@ -444,7 +445,7 @@ function applySet() {
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.1</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.2</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
@@ -503,19 +504,21 @@ function applySet() {
               <section class="col">
                 <div class="card">
                   <div class="cardtitle">
-                    <h2><Layers />整机结构</h2>
+                    <h2><Layers />三维总成</h2>
                     <span class="fill"></span>
                     <div class="legend"><i></i>当前总成 <i></i>直接关联 <i></i>已变更</div>
                   </div>
-                  <div class="blueprint">
+                  <div>
                     <Machine
                       :selected="code(focus)"
                       :available="source"
                       :targets="edges.map((e) => e.target)"
                       :changed="changed"
+                      :focus="focus"
+                      :items="items"
                       @select="pin"
+                      @choose="select"
                     />
-                    <small>结构示意 · 非实际几何</small>
                   </div>
                 </div>
                 <div class="card listcard">
@@ -580,12 +583,14 @@ function applySet() {
                 <template v-if="tab === '结构示意'">
                   <div class="selected">
                     <div class="line">
-                      <span class="badge">{{ code(focus) || '?' }}</span
-                      ><strong>{{ label(focus) }}</strong>
+                      <span class="badge">{{ code(focus) || '?' }}</span><strong>{{
+                        label(focus)
+                      }}</strong>
                     </div>
                     <div class="line">
-                      <button class="link mono" @click="view(focus)">{{ focus }}</button
-                      ><span class="fill"></span
+                      <button class="link mono" @click="view(focus)">{{ focus }}</button><span
+                        class="fill"
+                      ></span
                       ><button class="compact" @click="replace(focus)"><ArrowRightLeft />替换</button>
                     </div>
                   </div>
@@ -617,8 +622,7 @@ function applySet() {
                     @click="e.status === '源件移除' ? say(e.check) : evidence(e)"
                   >
                     <div class="line">
-                      <code>{{ e.target }}</code
-                      ><b>{{ name(e.target) }}</b
+                      <code>{{ e.target }}</code><b>{{ name(e.target) }}</b
                       ><span class="fill"></span
                       ><span class="tag" :class="status(e.status)">{{ e.status }}</span>
                     </div>
@@ -875,16 +879,15 @@ function applySet() {
             <input v-model="key" placeholder="输入整机代号或方案名" />
             <template v-if="dialog === '选择参考整机'">
               <div v-for="r in d.boms.filter((r) => match(r.id, key)).slice(0, 80)" class="entry">
-                <b>{{ r.id }}</b
-                >{{ r.version }} · {{ r.items.length }} 项<span class="fill"></span
+                <b>{{ r.id }}</b>{{ r.version }} · {{ r.items.length }} 项<span class="fill"></span
                 ><button @click="load(r)">以此创建</button>
               </div>
               <small>显示前 80 条，输入完整编号可定位更多配置。</small></template
             >
             <template v-else>
               <div v-for="p in d.plans.filter((r) => match(r.name, key))" class="entry">
-                <b>{{ p.name }}</b
-                >{{ p.base.id }}<span class="fill"></span><button @click="load(p.base, p)">打开</button
+                <b>{{ p.name }}</b>{{ p.base.id }}<span class="fill"></span
+                ><button @click="load(p.base, p)">打开</button
                 ><button class="icon" @click="erasePlan(p)"><Trash2 /></button>
               </div>
               <p v-if="!d.plans.length">暂无已保存方案</p>
@@ -914,8 +917,7 @@ function applySet() {
           >
           <template v-if="dialog === '替换总成' || dialog === '添加总成'">
             <div class="line" v-if="target">
-              <b>{{ label(target) }}</b
-              ><code>{{ target }}</code
+              <b>{{ label(target) }}</b><code>{{ target }}</code
               ><span class="fill"></span><button class="link red" @click="apply('')">从方案移除</button>
             </div>
             <p class="muted">
@@ -926,8 +928,7 @@ function applySet() {
             <input v-model="key" placeholder="按图号、分类或名称筛选" />
             <div class="entry" v-for="id in candidates.slice(0, 100)">
               <div>
-                <b>{{ id }}</b
-                ><small>{{ label(id) }} · {{ idx.byId.get(id)?.length }} 个配置</small>
+                <b>{{ id }}</b><small>{{ label(id) }} · {{ idx.byId.get(id)?.length }} 个配置</small>
               </div>
               <span class="fill"></span
               ><button @click="apply(id)">{{ target ? '应用替换' : '添加' }}</button>
@@ -983,8 +984,7 @@ function applySet() {
           >
           <template v-if="dialog === '整机明细' && detail">
             <div class="line">
-              <b>{{ detail.id }}</b
-              >{{ detail.version }} · {{ detail.frozen }}<span class="fill"></span
+              <b>{{ detail.id }}</b>{{ detail.version }} · {{ detail.frozen }}<span class="fill"></span
               ><button class="primary" @click="load(detail)">创建方案</button>
             </div>
             <details v-if="history.length">
@@ -1040,11 +1040,7 @@ function applySet() {
               取当前总成及所有直接关联分类，逐份核对同一配置内的图号和数量。整组同配只说明清单一致，缺项也须复核。
             </p>
             <template v-if="set">
-              <select
-                :value="pos"
-                @change="chooseSet"
-                aria-label="选择历史组合"
-              >
+              <select :value="pos" @change="chooseSet" aria-label="选择历史组合">
                 <option v-for="(x, i) in options" :value="i">
                   {{ x.refs[0].id }} 等 {{ x.refs.length }} 个配置 ·
                   {{ x.exact ? '整组相同' : x.gap.length + ' 项差异'
@@ -1083,6 +1079,11 @@ function applySet() {
           <template v-if="dialog === '使用说明'"
             ><h3>1　选择基准</h3>
             <p>点击参考整机编码切换配置。模拟库中所有 DM 图号均为合成数据。</p>
+            <h3>三维查看</h3>
+            <p>
+              拖动旋转，右键平移，滚轮缩放。点模型或标注切换总成，用下拉框精确定位。可切换分系统视图、拖动拆分滑块，点「单独查看」检查内部件。大图按
+              Esc 返回。三维模型仅按分类示意，不推断图号间的实际尺寸或干涉。
+            </p>
             <h3>2　试换前桥</h3>
             <p>
               点击 311

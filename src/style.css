@@ -365,8 +365,8 @@ header .sub {
   height: 9px;
 }
 .legend i:nth-child(2) {
-  background: #dbf9f0;
-  border: 1px solid #47aa90;
+  background: #78baf5;
+  border: 1px solid #4884bd;
 }
 .legend i:last-child {
   background: #fde7bf;
