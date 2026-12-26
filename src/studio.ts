@@ -1,3 +1,4 @@
+import { articulateHood } from './bonnet'
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -12,11 +13,22 @@ type Settings = {
   changed: string[]
   view: number
   explode: number
+  hood: boolean
   labels: boolean
 }
 type Part = { root: T.Object3D; box: T.Box3; point: T.Vector3 }
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
-const shots = [v(-4.55, 2.58, 7.9), v(0, 0.02, 8), v(-9, 0.4, 0), v(0, 10, 0.001), v(7, 3.1, 6)]
+const shots = [
+  v(-6.55, 2.66, 8),
+  v(0, 0, 8),
+  v(-9, 0, 0),
+  v(0, 10, 0.001),
+  v(7.7, 2.9, 5.5),
+  v(9, 0, 0),
+  v(0, 0, -8),
+  v(-6, 2.5, -8),
+  v(0, -10, 0.001),
+]
 export function studio(
   canvas: HTMLCanvasElement,
   callbacks: {
@@ -34,6 +46,8 @@ export function studio(
     powerPreference: 'high-performance',
   })
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.03
   const scene = new T.Scene()
   const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.03, 90)
   const controls = new OrbitControls(cam, canvas)
@@ -44,9 +58,9 @@ export function studio(
   controls.enableDamping = false
   const pm = new T.PMREMGenerator(renderer)
   const studio = new RoomEnvironment()
-  const env = pm.fromScene(studio, 0.04, 0.1, 100, { size: 64 })
+  const env = pm.fromScene(studio, 0.04, 0.1, 100, { size: 128 })
   scene.environment = env.texture
-  scene.environmentIntensity = 0.48
+  scene.environmentIntensity = 0.41
   pm.dispose()
   studio.dispose()
   const lamp = (x: number, y: number, z: number, color: number, strength: number) => {
@@ -54,10 +68,10 @@ export function studio(
     light.position.set(x, y, z)
     scene.add(light)
   }
-  lamp(-4, 7, 4, 0xfff8ed, 1.84)
-  lamp(2, 4, -5, 0xd2eaff, 1.87)
+  lamp(-4, 7, 4, 0xfff8ed, 2.31)
+  lamp(3, 3, -5, 0xd2eaff, 2.74)
   lamp(-4, 1, -2, 0x9ee9ff, 0.65)
-  scene.add(new T.HemisphereLight(0xe7efff, 0x8999ae, 0.52))
+  scene.add(new T.HemisphereLight(0xe7efff, 0x888890, 0.39))
   const floor = new T.Group()
   scene.add(floor)
   const planes = new T.PlaneGeometry(1, 1)
@@ -110,12 +124,31 @@ export function studio(
     height = 1,
     shot = 0,
     over = ''
+  let opening = 0,
+    from = 0,
+    start = 0
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   function draw() {
     if (!frame && !dead) frame = requestAnimationFrame(render)
   }
-  function render() {
+  function render(now: number) {
     frame = 0
     if (!ready || !state || dead) return
+    const goal = Number(state.hood)
+    if (opening !== goal) {
+      const t = T.MathUtils.clamp((now - start) / 620, 0, 1)
+      opening = t === 1 ? goal : T.MathUtils.lerp(from, goal, t * t * (3 - 2 * t))
+      for (const { root } of parts.values()) {
+        if (!root.userData.hinge) continue
+        root.position.set(0, 0, 0)
+        articulateHood(root, opening)
+      }
+      fit(true)
+    }
+    const elevation = cam.position.y - controls.target.y
+    grid.visible = elevation > 0.45
+    circle.visible = grid.visible
+    floor.visible = (state.view === 0 || state.view === 5) && !state.explode && elevation > 0.05
     renderer.render(scene, cam)
     if (!state.labels || state.view === 7) {
       callbacks.pins([])
@@ -128,7 +161,9 @@ export function studio(
     for (const id of candidates) {
       const part = parts.get(id)
       if (!part?.root.visible || !available.includes(id)) continue
-      const pt = part.point.clone().add(part.root.position).project(cam)
+      const anchor = part.point.clone()
+      if (['320', '340', '455', '477'].includes(id) && cam.position.z < controls.target.z) anchor.z *= -1
+      const pt = anchor.applyMatrix4(part.root.matrixWorld).project(cam)
       if (Math.abs(pt.x) > 1 || Math.abs(pt.y) > 1) continue
       const x = Math.round(((pt.x + 1) * width) / 2),
         y = Math.round(((1 - pt.y) * height) / 2)
@@ -154,29 +189,34 @@ export function studio(
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   resize()
-  function fit() {
+  function fit(keepAngle = false) {
+    const direction = keepAngle ? cam.position.clone().sub(controls.target) : shots[shot].clone()
+    scene.updateMatrixWorld(true)
     const bounds = new T.Box3()
     for (const { root, box } of parts.values())
-      if (root.visible) bounds.union(box.clone().translate(root.position))
+      if (root.visible) bounds.union(box.clone().applyMatrix4(root.matrixWorld))
     if (bounds.isEmpty()) {
       bounds.set(v(-2, 0, -1), v(2, 3, 1))
     }
     const center = bounds.getCenter(v())
     cam.zoom = 1
     controls.target.copy(center)
-    cam.position.copy(center).addScaledVector(shots[shot].clone().normalize(), 16)
+    cam.position.copy(center).addScaledVector(direction.normalize(), 16)
     controls.update()
     cam.updateMatrixWorld()
     const span = new T.Box3()
-    for (const { box, root } of parts.values()) {
+    for (const { root } of parts.values()) {
       if (!root.visible) continue
-      for (let j = 0; j < 8; j++) {
-        const p = v(
-          j & 1 ? box.max.x : box.min.x,
-          j & 2 ? box.max.y : box.min.y,
-          j & 4 ? box.max.z : box.min.z,
+      const modelView = new T.Matrix4().multiplyMatrices(cam.matrixWorldInverse, root.matrixWorld)
+      // Per-material bounds keep diagonal shots tight, particularly with the bonnet raised.
+      for (const child of root.children) {
+        if (!(child instanceof T.Mesh)) continue
+        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox()
+        span.union(
+          child.geometry.boundingBox
+            .clone()
+            .applyMatrix4(new T.Matrix4().multiplyMatrices(modelView, child.matrix)),
         )
-        span.expandByPoint(p.add(root.position).applyMatrix4(cam.matrixWorldInverse))
       }
     }
     const mid = span.getCenter(v())
@@ -193,6 +233,7 @@ export function studio(
     cam.right = h * aspect
     cam.updateProjectionMatrix()
     controls.update()
+    cam.updateMatrixWorld()
     draw()
   }
   function update(s: Settings, reset = false) {
@@ -201,11 +242,18 @@ export function studio(
     if (!ready) return
     const ids = pickKeys(s.view, s.selected, s.targets)
     const t = s.explode / 100
-    floor.visible = (s.view === 0 || s.view === 5) && !t
+    if (reset || s.view !== 0 || t || motion.matches || !s.available.includes('471')) {
+      opening = Number(s.hood)
+    } else if (prev?.hood !== s.hood) {
+      from = opening
+      start = performance.now()
+    }
+
     for (const [id, part] of parts) {
       const [, x, y, z] = assemblies[id]
       part.root.visible = ids.includes(id) && s.available.includes(id)
       part.root.position.set(t * x, t * y, t * z)
+      if (part.root.userData.hinge) articulateHood(part.root, opening)
       // Wheels and fenders consist of two discrete halves under one BOM code.
       if (['320', '340', '477', '455'].includes(id) && prev?.explode !== s.explode) {
         const shift = t * (id === '320' || id === '340' ? 1.13 : 0.71)
@@ -238,7 +286,7 @@ export function studio(
       const ghost =
         ((id === '371' && s.selected === '372') ||
           (id === '384' && s.selected === '382') ||
-          (id === '471' && ['100', '131', '110', '481', '503'].includes(s.selected))) &&
+          (id === '471' && !s.hood && ['100', '131', '110', '481', '503'].includes(s.selected))) &&
         t < 0.48 &&
         s.view !== 7
       mat.transparent = data.alpha < 1 || ghost
@@ -251,11 +299,11 @@ export function studio(
           id === over ? 0x79e6ff : active ? 0x12e6b0 : changed ? 0xffac32 : 0x49a9ff,
         )
         const dark = ['tyre', 'lug', 'rub', 'iron', 'navy', 'hose'].includes(mat.name)
-        const amount = active ? 0.4 : changed ? 0.38 : linked ? 0.075 : 0.18
+        const amount = active ? 0.19 : changed ? 0.28 : linked ? 0.032 : 0.16
         mat.color.lerp(color, amount * (dark ? 0.22 : 1))
         mat.emissive.add(
           color.multiplyScalar(
-            (id === over ? 0.22 : active ? 0.22 : changed ? 0.14 : 0.019) * (dark ? 0.43 : 1),
+            (id === over ? 0.22 : active ? 0.109 : changed ? 0.102 : 0.008) * (dark ? 0.43 : 1),
           ),
         )
       }
@@ -266,10 +314,11 @@ export function studio(
       prev.view !== s.view ||
       prev.explode !== s.explode ||
       prev.labels !== s.labels ||
-      (s.view >= 6 && prev.selected !== s.selected) ||
+      prev.hood !== s.hood ||
+      (!views[s.view].codes.length && prev.selected !== s.selected) ||
       prev.available.join() !== s.available.join()
     )
-      fit()
+      fit(!reset && !!prev && prev.view === s.view)
     else draw()
   }
   function hit(e: PointerEvent) {
@@ -343,9 +392,14 @@ export function studio(
           if (mat.name === 'led') {
             mat.emissive.setHex(0xc8eeff).multiplyScalar(1.35)
           }
+          if (mat.name === 'paint') mat.roughness = 0.295
+          if (['signal', 'amber', 'reflect'].includes(mat.name))
+            mat.emissive.copy(mat.color).multiplyScalar(0.16)
           if (mat.name === 'glass') {
-            mat.opacity = 0.42
-            mat.roughness = 0.12
+            mat.opacity = 0.29
+            mat.roughness = 0.105
+            mat.metalness = 0.18
+            mat.envMapIntensity = 1.7
           }
           m.userData = { id, alpha: mat.opacity, base: mat.color.clone(), glow: mat.emissive.clone() }
           picks.push(m as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>)

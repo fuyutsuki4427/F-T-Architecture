@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
-import { Expand, Shrink, RotateCcw, Tags, Box, Focus } from 'lucide-vue-next'
+import { Expand, Shrink, RotateCcw, Tags, Box, Focus, PanelTopOpen } from 'lucide-vue-next'
 import { assemblies, views, pickKeys } from './assemblies'
 import type { Pin, studio } from './studio'
 import MachineFlat from './MachineFlat.vue'
@@ -20,6 +20,7 @@ const canvas = ref<HTMLCanvasElement>(),
   pins = ref<Pin[]>([])
 const view = ref(0),
   labels = ref(true),
+  hood = ref(false),
   explode = ref(0),
   shot = ref(0)
 const over = ref(''),
@@ -49,11 +50,13 @@ function sync() {
     view: view.value,
     explode: explode.value,
     labels: labels.value,
+    hood: hood.value && view.value === 0 && !explode.value && choices.value.includes('471'),
   })
 }
 function switchTo(i: number) {
   const candidate = views[i].codes.find((c) => p.available.includes(c))
-  if (candidate && i > 0 && i < 6 && !views[i].codes.includes(p.selected)) emit('select', candidate)
+  if (candidate && i > 0 && !views[i].codes.includes(p.selected)) emit('select', candidate)
+  hood.value = false
   view.value = i
   explode.value = [0, 28, 49, 20, 23, 0, 24, 0][i] || 0
   shot.value = 0
@@ -86,10 +89,10 @@ watch(
   () => p.selected,
   (c) => {
     if (!assemblies[c]) {
-      if (view.value >= 6) switchTo(0)
+      if (!views[view.value].codes.length) switchTo(0)
       return
     }
-    if (view.value < 6 && !views[view.value].codes.includes(c)) {
+    if (views[view.value].codes.length && !views[view.value].codes.includes(c)) {
       const i = views.findIndex((v, i) => i > 0 && v.codes.includes(c))
       if (i > 0) {
         view.value = i
@@ -100,8 +103,11 @@ watch(
     }
   },
 )
+watch([view, explode, choices], () => {
+  if (view.value !== 0 || explode.value || !choices.value.includes('471')) hood.value = false
+})
 watch(
-  [view, explode, labels, () => p.selected, () => p.available, () => p.targets, () => p.changed],
+  [view, explode, labels, hood, () => p.selected, () => p.available, () => p.targets, () => p.changed],
   sync,
 )
 onMounted(async () => {
@@ -232,8 +238,7 @@ onBeforeUnmount(() => {
         }"
         @click="emit('select', pin.id)"
       >
-        <b>{{ pin.id }}</b
-        >{{ short(pin.id) }}
+        <b>{{ pin.id }}</b>{{ short(pin.id) }}
       </button>
       <div class="tip3" v-if="over" :style="{ left: left + 'px', top: top + 'px' }">
         {{ over }} · {{ short(over) }}
@@ -246,10 +251,33 @@ onBeforeUnmount(() => {
     </div>
     <div class="viewerFoot">
       <select aria-label="观察方向" :value="shot" @change="shotChange">
-        <option v-for="(s, i) in ['前侧轴测', '左视', '正视', '俯视', '后侧']" :value="i">
+        <option
+          v-for="(s, i) in [
+            '前侧轴测',
+            '左视',
+            '正视',
+            '俯视',
+            '后侧',
+            '正后视',
+            '右视',
+            '右前侧',
+            '仰视',
+          ]"
+          :value="i"
+        >
           {{ s }}
         </option>
       </select>
+      <button
+        v-if="view === 0 && choices.includes('471')"
+        class="openHood"
+        :aria-pressed="hood"
+        :disabled="!!explode"
+        :title="explode ? '将拆分调回 0% 可开罩' : '机罩与前大灯同步翻起'"
+        @click="hood = !hood"
+      >
+        <PanelTopOpen />{{ hood ? '合上机罩' : '开启机罩' }}
+      </button>
       <span class="grow"></span>
       <label
         >拆分<input
@@ -265,12 +293,13 @@ onBeforeUnmount(() => {
     </div>
     <div class="strip">
       <button
-        v-for="(v, i) in views.slice(0, 7)"
+        v-for="i in [0, 8, 1, 2, 3, 4, 5, 6]"
+        :key="i"
         :class="{ cur: view === i }"
         :disabled="!pickKeys(i, p.selected, p.targets).some((c) => choices.includes(c))"
         @click="switchTo(i)"
       >
-        {{ v.title }}
+        {{ views[i].title }}
       </button>
     </div>
   </section>
@@ -304,6 +333,20 @@ onBeforeUnmount(() => {
 .viewerFoot {
   padding: 5px 14px 12px;
   font-size: 12px;
+}
+.viewerFoot button.openHood {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+}
+.viewerFoot button.openHood:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.viewerFoot {
+  flex-wrap: wrap;
 }
 .viewerFoot input {
   accent-color: #44dab4;
@@ -467,6 +510,7 @@ onBeforeUnmount(() => {
 }
 .strip button {
   flex: 1;
+  white-space: nowrap;
   padding: 5px 6px;
   color: #b3c9d8;
   background: none;

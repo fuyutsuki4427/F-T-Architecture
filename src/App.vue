@@ -646,7 +646,7 @@ watch([sourceScope, key], () => (limit.value = 100))
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.3</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.4</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
