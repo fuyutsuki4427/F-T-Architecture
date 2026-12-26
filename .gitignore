@@ -1,0 +1,11 @@
+node_modules/
+web/
+private/
+data/
+work/
+dist/
+*.db*
+*.sqlite*
+.env*
+*.log
+.playwright-cli/

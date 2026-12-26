@@ -1,0 +1,24 @@
+# T-Architecture
+
+拖拉机整机资源、总成关联与借用分析。本机试用版 0.1.0。
+
+- [试用与现场验证](docs/快速开始.md)
+- [内网部署准备](docs/内网部署.md)
+
+## 开发
+
+Windows x64，Node.js 24.14.1，Vue 3，TypeScript，内置 SQLite。首次开发环境运行 npm ci，再运行 npm test、npm run build、npm start。构建产物位于 web。运行阶段无 npm 依赖。
+
+内部附录数据保存在独立的 private/dictionary.json，不进入 Git。新检出时先从授权离线包恢复该文件。格式为带 rows 数组的对象，每条提供 code、name、module、groupName、note，未拆分类可用 null 代号。源文件为 UTF-8。数据库、备份及便携包均不得推送到公开仓库。
+
+## 代码
+
+- server/domain.ts 实现图号解析、数量差异、同配索引、整组追溯和两级规则遍历，前端与测试共用。
+- server/fixtures.ts 包含模拟数据发生器和待审核的工程检查规则。
+- server/store.ts 封装 SQLite、历史快照和并发提交检查。
+- server/main.ts 提供本机 HTTP 服务与可选受控代理入口。
+- src/App.vue、src/Machine.vue 分别提供业务界面和交互结构示意。
+
+## 离线打包
+
+构建后将所用 Node.js 24.14.1 官方发行许可置于 work/NODE-LICENSE.txt，运行 python tools/package.py。打包白名单排除数据库及工作目录。ZIP 包含分类字典，请仅在授权范围流转。
