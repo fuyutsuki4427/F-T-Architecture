@@ -54,7 +54,7 @@ def run():
             plan=dict(base=b,items=b['items'],focus=b['items'][0],name='测试 01')
             request(url,'/api/change',dict(action='plan',payload=plan,rev=0))
         with start(folder,True) as url:
-            assert request(url)['boms']==[]
+            assert request(url)['boms']==[] and request(url)['platforms']==[]
             for rev in range(2):
                 b=dict(id='TEST-01',frozen='2026-01-01',version=str(rev),items=['ABCD311010000K','0000312020000'][:2-rev])
                 request(url,'/api/change',dict(action='import',payload=b,rev=rev))
@@ -68,5 +68,10 @@ def run():
             request(url,origin=origin,status=403)
             request(url,key=secret,status=403)
             assert request(url,origin=origin,key=secret)['boms']==[b]
+            s=request(url,'/api/change',dict(action='platform',payload=dict(name='Test',prefixes=['ABCD']),rev=2),origin=origin,key=secret)
+            tid=s['platforms'][0]['id']
+            request(url,'/api/change',dict(action='bind',payload=dict(type='vehicle',keys=['TEST-01'],platformId=tid),rev=3),origin=origin,key=secret)
+        with start(folder,True) as url:
+            assert request(url)['bindings']==[dict(type='vehicle',key='TEST-01',platformId=tid)]
     print('PASS: portable boot, data isolation, write, restart, history, origin, proxy key, private path exclusion')
 if __name__=='__main__':run()

@@ -858,3 +858,93 @@ summary {
   color: #436377;
   border-bottom: 1px solid var(--border);
 }
+.labelTag,
+.targetTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #edf8f4;
+  color: #126b5a;
+  border: 1px solid #cbe6de;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 195px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.labelTag svg,
+.sourcebar svg,
+.targetTag svg {
+  width: 14px;
+  height: 14px;
+}
+.sourcebar,
+.counts,
+.choiceTabs {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.sourcebar {
+  font-size: 12px;
+  margin: -3px 16px 13px;
+  color: #496479;
+  overflow-wrap: anywhere;
+}
+.sourcebar .link {
+  font-size: 12px;
+}
+.counts {
+  padding: 8px 18px 0;
+}
+.counts .tag {
+  border: 1px solid transparent;
+}
+.counts .tag[aria-pressed='true'] {
+  border-color: currentColor;
+  font-weight: bold;
+}
+.counts .link {
+  font-size: 12px;
+}
+.origin {
+  font:
+    11px/1.5 'Microsoft Yahei',
+    sans-serif;
+  max-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.origin.cross {
+  color: #336eaa;
+}
+.tag.grey {
+  background: #eef1f4;
+  color: #546775;
+}
+.choiceTabs {
+  padding: 6px 0;
+}
+.choiceTabs button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.choiceTabs button.active {
+  color: white;
+  background: #087964;
+  border-color: #087964;
+}
+.library input[type='checkbox'] {
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.entry .tag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tools select {
+  max-width: 230px;
+}

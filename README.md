@@ -1,6 +1,6 @@
 # T-Architecture
 
-拖拉机整机资源、总成关联与借用分析。本机试用版 0.2.0。
+拖拉机整机资源、总成关联与借用分析。本机试用版 0.3.0。
 
 - [试用与现场验证](docs/快速开始.md)
 - [内网部署准备](docs/内网部署.md)
@@ -10,6 +10,10 @@
 Windows x64，Node.js 24.14.1，Vue 3，TypeScript，内置 SQLite。首次开发环境运行 npm ci，再运行 npm test、npm run build、npm start。构建产物位于 web。运行阶段无 npm 依赖。
 
 内部附录数据保存在独立的 private/dictionary.json，不进入 Git。新检出时先从授权离线包恢复该文件。格式为带 rows 数组的对象，每条提供 code、name、module、groupName、note，未拆分类可用 null 代号。源文件为 UTF-8。数据库、备份及便携包均不得推送到公开仓库。
+
+## 平台数据
+
+平台采用稳定 ID，名称和前缀可以更新。server/platforms.ts 计算来源、候选排序和使用证据。模拟库第一次升级只添加标签和映射，正式库不预填。平台标签不写入冻结 BOM，当前平台归属与应用统计会随着人工修正重新计算。保存方案会单独记录目标平台。
 
 ## 代码
 

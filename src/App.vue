@@ -27,6 +27,10 @@ import {
   Menu,
 } from 'lucide-vue-next'
 import Machine from './Machine.vue'
+import PlatformPicker from './PlatformPicker.vue'
+import { Tags, Tag, Pencil } from 'lucide-vue-next'
+import { platformIndex, tagKey, prefixOf } from '../server/platforms.ts'
+import type { Platform } from '../server/platforms.ts'
 import {
   code,
   parse,
@@ -57,6 +61,7 @@ const nav = [
   ['整机对比', GitCompareArrows],
   ['关联与知识', Workflow],
   ['清单导入', ClipboardPaste],
+  ['平台标签', Tags],
 ] as const
 const page = ref(0),
   dialog = ref(''),
@@ -97,10 +102,12 @@ function say(s: string) {
 }
 function pop(s = '') {
   dialog.value = s
+  if (s === '选择参考整机') refTag.value = '*'
   key.value = ''
   error.value = ''
 }
 function go(i: number) {
+  libTag.value = '*'
   page.value = i
   q.value = ''
   group.value = ''
@@ -110,7 +117,8 @@ function go(i: number) {
   pop()
   window.scrollTo(0, 0)
 }
-watch([q, group], () => (size.value = 60))
+const planScope = ref('')
+
 function select(id: string) {
   focus.value = id
   tab.value = '结构示意'
@@ -121,6 +129,8 @@ function pin(c: string) {
 function load(bom: Bom, p?: Plan, force = false) {
   if (dirty.value && !force && !confirm('当前方案有未保存的修改，确定离开吗？')) return
   base.value = bom
+  targetTag.value = p?.platformId ?? vehicleTag(bom.id)
+  planPinned.value = p?.platformId !== undefined
   items.value = [...(p?.items || bom.items)]
   planName.value = p?.name || bom.id + ' · 方案 01'
   dirty.value = false
@@ -135,7 +145,7 @@ async function request(path: string, init?: RequestInit) {
   if (!r.ok) throw Error(body)
   return body
 }
-async function change(action: string, payload: unknown) {
+async function change(action: string, payload: unknown, keep = false) {
   if (busy.value) return false
   busy.value = true
   error.value = ''
@@ -145,7 +155,7 @@ async function change(action: string, payload: unknown) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, payload, rev: d.value.rev }),
     })
-    pop()
+    if (!keep) pop()
     return true
   } catch (e) {
     error.value = String(e)
@@ -206,6 +216,7 @@ const display = computed(() =>
       ({ id }) =>
         matching(id) &&
         (!group.value || mod(id) === group.value) &&
+        (!planScope.value || relation(id) === planScope.value) &&
         (!only.value || changed.value.includes(code(id))),
     ),
 )
@@ -214,10 +225,19 @@ const modules = computed(() => unique(items.value.map(mod)))
 const candidates = computed(() => {
   const choices =
     mode.value === 'add' ? [...idx.value.byId.keys()] : idx.value.byCode.get(code(target.value)) || []
-  return choices.filter((id) => matching(id, key.value) && id !== target.value)
+  return ordered(
+    choices.filter(
+      (id) =>
+        (matching(id, key.value) || match(tagName(origin(id)), key.value)) &&
+        id !== target.value &&
+        (!sourceScope.value || relation(id) === sourceScope.value),
+    ),
+  )
 })
 const rowIndex = ref(-1)
 function replace(id: string, i = items.value.indexOf(id)) {
+  sourceScope.value = ''
+  limit.value = 100
   rowIndex.value = i
   target.value = id
   mode.value = i >= 0 ? 'swap' : 'add'
@@ -262,9 +282,18 @@ function swapLinked(id: string) {
 async function save() {
   const name = planName.value.trim()
   if (d.value.plans.some((p) => p.name === name) && !confirm('确认覆盖同名方案？')) return
-  if (await change('plan', { name, base: base.value, items: items.value, focus: focus.value })) {
+  if (
+    await change('plan', {
+      name,
+      base: base.value,
+      items: items.value,
+      focus: focus.value,
+      platformId: targetTag.value,
+    })
+  ) {
     dirty.value = false
     planName.value = name
+    planPinned.value = true
     say('已保存到本机方案库')
   }
 }
@@ -290,10 +319,19 @@ async function copy() {
   }
 }
 const tableBoms = computed(() =>
-  d.value.boms.filter((r) => match(r.id + ' ' + r.version) || r.items.some((x) => match(x))),
+  d.value.boms.filter(
+    (r) =>
+      (libTag.value === '*' || libTag.value === vehicleTag(r.id)) &&
+      (match(r.id + ' ' + r.version + ' ' + tagName(vehicleTag(r.id))) || r.items.some((x) => match(x))),
+  ),
 )
 const parts = computed(() =>
-  [...idx.value.byId.keys()].filter((x) => matching(x) && (!group.value || mod(x) === group.value)),
+  [...idx.value.byId.keys()].filter(
+    (x) =>
+      (libTag.value === '*' || libTag.value === origin(x)) &&
+      (matching(x) || match(tagName(origin(x)))) &&
+      (!group.value || mod(x) === group.value),
+  ),
 )
 function view(id: string) {
   part.value = id
@@ -349,6 +387,7 @@ async function submit() {
   if (
     await change('import', {
       id: f.id,
+      platformId: importTag.value,
       version: f.version,
       frozen: f.frozen,
       items: rows.value.map((x) => x.id),
@@ -383,7 +422,9 @@ async function decide() {
 }
 const supporting = computed(() =>
   picked.value
-    ? (idx.value.byId.get(picked.value.source) || []).filter((b) => b.items.includes(other.value))
+    ? orderRefs(
+        (idx.value.byId.get(picked.value.source) || []).filter((b) => b.items.includes(other.value)),
+      )
     : [],
 )
 const archived = computed(
@@ -395,7 +436,17 @@ const filteredRules = computed(() =>
   d.value.rules.filter((r) => match([r.a, r.b, r.kind, name(r.a), name(r.b), r.check].join(' '))),
 )
 
-const options = computed(() => bundles(focus.value, items.value, d.value.rules, idx.value))
+const options = computed(() =>
+  bundles(focus.value, items.value, d.value.rules, idx.value)
+    .map((t) => ({ ...t, refs: orderRefs(t.refs), local: sameCount(t.refs) }))
+    .sort(
+      (x, y) =>
+        Number(y.exact) - Number(x.exact) ||
+        Number(y.local > 0) - Number(x.local > 0) ||
+        x.gap.length - y.gap.length ||
+        y.local - x.local,
+    ),
+)
 const matched = computed(() => options.value.find((x) => x.exact))
 const pos = ref(0)
 const set = computed(() => options.value[pos.value])
@@ -422,6 +473,156 @@ function applySet() {
   tab.value = '变更影响'
   say('已替换 ' + replacements.size + ' 个关联件，可一次撤销')
 }
+
+// Platform labels are metadata. Neither the BOM identity nor NX output includes a label.
+const platforms = computed(() => platformIndex(d.value, idx.value))
+const targetTag = ref(''),
+  importTag = ref(''),
+  sourceScope = ref(''),
+  libTag = ref('*'),
+  refTag = ref('*')
+const editTag = ref({ id: '', name: '', prefixes: '' })
+const assignment = ref(''),
+  assignType = ref<'vehicle' | 'part'>('vehicle'),
+  assignKeys = ref<string[]>([])
+const selectedRows = ref<string[]>([])
+const tagName = (id: string) => platforms.value.title(id)
+const vehicleTag = (id: string) => platforms.value.vehicle(id)
+const origin = (id: string) => platforms.value.origin(id)
+const relation = (id: string) => platforms.value.relation(id, targetTag.value)
+const sameCount = (refs: Bom[]) => platforms.value.sameCount(refs, targetTag.value)
+const uses = (id: string) => platforms.value.uses(id, targetTag.value)
+const orderRefs = (refs: Bom[]) => platforms.value.orderRefs(refs, targetTag.value)
+const ordered = (ids: string[]) => platforms.value.sortParts(ids, targetTag.value)
+const platformStats = computed(() =>
+  d.value.platforms.map((t) => {
+    const vehicles = d.value.boms.filter((b) => vehicleTag(b.id) === t.id)
+    const parts = [...idx.value.byId.keys()].filter((x) => origin(x) === t.id)
+    const borrowed = unique(
+      vehicles.flatMap((b) => b.items.filter((x) => origin(x) && origin(x) !== t.id)),
+    )
+    return { ...t, vehicles: vehicles.length, parts: parts.length, borrowed: borrowed.length }
+  }),
+)
+const totals = computed(() => ({
+  same: items.value.filter((x) => relation(x) === '同平台').length,
+  cross: items.value.filter((x) => relation(x) === '跨平台').length,
+  unknown: items.value.filter((x) => relation(x) === '未判定').length,
+}))
+const visibleKeys = computed(() =>
+  page.value === 1
+    ? tableBoms.value.slice(0, size.value).map((b) => b.id)
+    : parts.value.slice(0, size.value),
+)
+const allChecked = computed(
+  () => !!visibleKeys.value.length && visibleKeys.value.every((x) => selectedRows.value.includes(x)),
+)
+function selectShown() {
+  selectedRows.value = allChecked.value ? [] : visibleKeys.value.slice()
+}
+function openEditor(t?: Platform) {
+  editTag.value = { id: t?.id || '', name: t?.name || '', prefixes: t?.prefixes.join(' ') || '' }
+  pop(t ? '编辑平台' : '新建平台')
+}
+async function saveTag() {
+  const t = editTag.value
+  const prefixes = t.prefixes
+    .toUpperCase()
+    .split(/[,，、;；\s]+/)
+    .filter(Boolean)
+  if (await change('platform', { ...t, prefixes })) say('平台标签已保存')
+}
+async function inlineCreate(name: string) {
+  if (!(await change('platform', { name, prefixes: [] }, true))) return ''
+  say('已创建平台，可直接复用')
+  return d.value.platforms.find((t) => tagKey(t.name) === tagKey(name))!.id
+}
+function beginBind(type: 'vehicle' | 'part', keys: string[]) {
+  assignType.value = type
+  assignKeys.value = [...keys]
+  assignment.value =
+    keys.length === 1
+      ? type === 'vehicle'
+        ? vehicleTag(keys[0])
+        : (platforms.value.overrides.get(keys[0]) ?? 'auto')
+      : ''
+  pop(type === 'vehicle' ? '标注整机平台' : '标注总成来源')
+}
+async function bindTags() {
+  const type = assignType.value,
+    keys = assignKeys.value
+  const id = assignment.value
+  if (
+    keys.length > 1 &&
+    !confirm(
+      '将 ' +
+        keys.length +
+        ' 个对象的标签设为「' +
+        (id === 'auto' ? '按前缀识别' : tagName(id)) +
+        '」？',
+    )
+  )
+    return
+  const inherit =
+    type === 'vehicle' &&
+    base.value &&
+    keys.includes(base.value.id) &&
+    vehicleTag(base.value.id) === targetTag.value &&
+    !planPinned.value
+  if (await change('bind', { type, keys, platformId: id })) {
+    if (inherit) targetTag.value = id
+    if (type === 'vehicle' && keys.includes(form.value.id)) importTag.value = id
+    selectedRows.value = []
+    say('已更新 ' + keys.length + ' 项平台标签')
+  }
+}
+const planPinned = ref(false)
+watch([page, base, targetTag], () => (planScope.value = ''))
+function editTarget() {
+  assignment.value = targetTag.value
+  pop('方案目标平台')
+}
+function useTarget() {
+  if (assignment.value !== targetTag.value) {
+    targetTag.value = assignment.value
+    dirty.value = true
+    planPinned.value = true
+  }
+  pop()
+}
+function openLibrary(i: number, id: string) {
+  go(i)
+  libTag.value = id
+}
+const refsForPart = computed(() => {
+  const refs = idx.value.byId.get(part.value) || []
+  return unique(refs.map((b) => vehicleTag(b.id)))
+    .map((id) => ({ id, refs: refs.filter((b) => vehicleTag(b.id) === id) }))
+    .sort((a, b) => b.refs.length - a.refs.length)
+})
+const referenceList = computed(() =>
+  orderRefs(
+    d.value.boms.filter(
+      (r) =>
+        (refTag.value === '*' || refTag.value === vehicleTag(r.id)) &&
+        match(r.id + ' ' + tagName(vehicleTag(r.id)), key.value),
+    ),
+  ),
+)
+watch([libTag, q, group, page], () => {
+  size.value = 60
+  selectedRows.value = []
+})
+watch(
+  () => form.value.id,
+  (id, old) => {
+    if (!id || find(id) || find(old)) importTag.value = vehicleTag(id)
+  },
+)
+watch(importTag, () => (review.value = false))
+const scopeChoices = ['同平台', '跨平台', '未判定']
+const limit = ref(100)
+watch([sourceScope, key], () => (limit.value = 100))
 </script>
 <template>
   <div v-if="!state" class="empty">{{ failure || '正在读取本机资源库…' }}</div>
@@ -445,7 +646,7 @@ function applySet() {
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.2</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.3</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
@@ -471,6 +672,10 @@ function applySet() {
             ><span class="fill"></span
             ><button class="primary" @click="go(5)"><Plus />导入清单</button></template
           >
+          <template v-if="page === 6"
+            ><span class="fill"></span
+            ><button class="primary" @click="openEditor()"><Plus />新建平台</button></template
+          >
           <template v-if="page === 4"
             ><span class="fill"></span><button @click="pop('分类字典')"><BookOpen />分类字典</button
             ><button class="primary" @click="editRule()"><Plus />新增规则</button></template
@@ -487,6 +692,9 @@ function applySet() {
               <span>参考整机</span
               ><button class="selector" @click="pop('选择参考整机')">
                 <Tractor />{{ base.id }}<ChevronDown />
+              </button>
+              <button class="targetTag" @click="editTarget" title="切换方案目标平台">
+                <Tag />目标平台 · {{ tagName(targetTag) }}<ChevronDown />
               </button>
               <span class="version">{{ base.version }} · {{ base.frozen }}</span
               ><span class="tag amber" v-if="archived">基准已变化</span><span class="fill"></span>
@@ -530,6 +738,17 @@ function applySet() {
                     ><label class="checkbox"><input type="checkbox" v-model="only" />仅看变更</label
                     ><button class="sub" @click="replace('')"><Plus />添加总成</button>
                   </div>
+                  <div class="counts">
+                    <button
+                      v-for="(scope, i) in scopeChoices"
+                      :class="['tag', ['green', 'blue', 'grey'][i]]"
+                      :aria-pressed="planScope === scope"
+                      @click="planScope = planScope === scope ? '' : scope"
+                    >
+                      {{ scope }} {{ [totals.same, totals.cross, totals.unknown][i] }}</button
+                    ><button class="link" v-if="planScope" @click="planScope = ''">显示全部</button
+                    ><small v-if="!targetTag">选择目标平台后可判断来源</small>
+                  </div>
                   <div class="tools">
                     <div class="search">
                       <Search /><input placeholder="搜索图号、分类或名称" v-model="q" />
@@ -563,7 +782,12 @@ function applySet() {
                             {{ label(id) }}
                             <span v-if="changed.includes(code(id))" class="tag amber">变更</span>
                           </td>
-                          <td class="mono">{{ id }}</td>
+                          <td class="mono">
+                            {{ id
+                            }}<small class="origin" :class="{ cross: relation(id) === '跨平台' }"
+                              >{{ tagName(origin(id)) }} · {{ relation(id) }}</small
+                            >
+                          </td>
                           <td><button class="link" @click.stop="replace(id, i)">替换</button></td>
                         </tr>
                       </tbody>
@@ -593,6 +817,23 @@ function applySet() {
                       ></span
                       ><button class="compact" @click="replace(focus)"><ArrowRightLeft />替换</button>
                     </div>
+                  </div>
+                  <div class="sourcebar">
+                    <Tag />来源 · {{ tagName(origin(focus))
+                    }}<span
+                      class="tag"
+                      :class="
+                        relation(focus) === '同平台'
+                          ? 'green'
+                          : relation(focus) === '跨平台'
+                            ? 'blue'
+                            : 'grey'
+                      "
+                      >{{ relation(focus) }}</span
+                    ><span class="fill"></span
+                    ><button class="link" v-if="targetTag" @click="view(focus)">
+                      目标平台 {{ uses(focus) }} 个配置
+                    </button>
                   </div>
                   <button v-if="edges.length" class="bundle" @click="showSet">
                     <Layers />整组同配 · {{ matched?.refs.length || 0 }} 个配置<span class="fill"></span
@@ -652,6 +893,62 @@ function applySet() {
             </div></template
           ></template
         >
+        <section v-else-if="page === 6" class="card">
+          <div class="pad">
+            <h2><Tags />平台管理</h2>
+            <p class="muted">
+              整机所属平台由你指定。总成来源按完整图号的人工标注优先，其次匹配已登记的四位前缀。方案可独立切换目标平台。
+            </p>
+            <div class="line">
+              <button @click="openLibrary(1, '')">
+                未标注整机 · {{ d.boms.filter((r) => !vehicleTag(r.id)).length }}
+              </button>
+              <button @click="openLibrary(2, '')">
+                未标注总成 · {{ [...idx.byId.keys()].filter((i) => !origin(i)).length }}
+              </button>
+            </div>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>平台名称</th>
+                  <th>图号前缀</th>
+                  <th>在产整机</th>
+                  <th>来源总成</th>
+                  <th>借入图号数</th>
+                  <th>维护</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="t in platformStats" :key="t.id">
+                  <td>
+                    <span class="labelTag"><Tag />{{ t.name }}</span>
+                  </td>
+                  <td>
+                    <code>{{ t.prefixes.join(' · ') || '—' }}</code>
+                  </td>
+                  <td>
+                    <button class="link" @click="openLibrary(1, t.id)">{{ t.vehicles }} 个配置</button>
+                  </td>
+                  <td>
+                    <button class="link" @click="openLibrary(2, t.id)">{{ t.parts }} 个图号</button>
+                  </td>
+                  <td>{{ t.borrowed }}</td>
+                  <td>
+                    <button class="link" @click="openEditor(t)"><Pencil />编辑</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="!d.platforms.length" class="empty">
+            还没有平台标签 <button @click="openEditor()">创建第一个平台</button>
+          </div>
+          <div class="hint">
+            <Info />借入图号数按平台内所有在产整机使用的外平台总成去重统计，排除来源未标注的图号。方案草稿不计入统计。
+          </div>
+        </section>
         <section v-else-if="page !== 5" class="card">
           <div class="tools wrap">
             <template v-if="page === 3">
@@ -674,6 +971,17 @@ function applySet() {
                 :placeholder="page === 1 ? '整机编码、版本或完整总成号' : '搜索分类、名称或图号'"
               />
             </div>
+            <select v-if="page === 1 || page === 2" v-model="libTag" aria-label="平台筛选">
+              <option value="*">全部平台</option>
+              <option value="">未标注</option>
+              <option v-for="t in d.platforms" :value="t.id">{{ t.name }}</option>
+            </select>
+            <button
+              v-if="(page === 1 || page === 2) && selectedRows.length"
+              @click="beginBind(page === 1 ? 'vehicle' : 'part', selectedRows)"
+            >
+              批量标注 ({{ selectedRows.length }})
+            </button>
             <select v-if="page === 2" v-model="group">
               <option value="">全部模块</option>
               <option v-for="m in unique(d.dict.map((v) => v.module))">{{ m }}</option>
@@ -687,7 +995,16 @@ function applySet() {
             <table v-if="page === 1">
               <thead>
                 <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="全选已显示的整机"
+                      :checked="allChecked"
+                      @change="selectShown"
+                    />
+                  </th>
                   <th>整机唯一编码</th>
+                  <th>所属平台</th>
                   <th>当前版本</th>
                   <th>冻结日期</th>
                   <th>总成行数</th>
@@ -696,7 +1013,20 @@ function applySet() {
               </thead>
               <tbody>
                 <tr v-for="v in tableBoms.slice(0, size)" @click="inspect(v)">
+                  <td @click.stop>
+                    <input
+                      type="checkbox"
+                      :aria-label="'选择 ' + v.id"
+                      v-model="selectedRows"
+                      :value="v.id"
+                    />
+                  </td>
                   <td class="mono">{{ v.id }}</td>
+                  <td>
+                    <button class="labelTag" @click.stop="beginBind('vehicle', [v.id])">
+                      <Tag />{{ tagName(vehicleTag(v.id)) }}
+                    </button>
+                  </td>
                   <td>{{ v.version }}</td>
                   <td>{{ v.frozen }}</td>
                   <td>{{ v.items.length }}</td>
@@ -714,7 +1044,16 @@ function applySet() {
             <table v-if="page === 2">
               <thead>
                 <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="全选已显示的总成"
+                      :checked="allChecked"
+                      @change="selectShown"
+                    />
+                  </th>
                   <th>总成图号</th>
+                  <th>来源平台</th>
                   <th>分类</th>
                   <th>一级部件</th>
                   <th>模块</th>
@@ -723,7 +1062,20 @@ function applySet() {
               </thead>
               <tbody>
                 <tr v-for="id in parts.slice(0, size)" @click="view(id)">
+                  <td @click.stop>
+                    <input
+                      type="checkbox"
+                      :aria-label="'选择 ' + id"
+                      v-model="selectedRows"
+                      :value="id"
+                    />
+                  </td>
                   <td class="mono">{{ id }}</td>
+                  <td>
+                    <button class="labelTag" @click.stop="beginBind('part', [id])">
+                      <Tag />{{ tagName(origin(id)) }}
+                    </button>
+                  </td>
                   <td>{{ code(id) }}</td>
                   <td>{{ label(id) }}</td>
                   <td>{{ mod(id) }}</td>
@@ -738,8 +1090,8 @@ function applySet() {
                 <tr>
                   <th>分类</th>
                   <th>总成名称</th>
-                  <th>{{ a }}</th>
-                  <th>{{ b }}</th>
+                  <th>{{ a }} · {{ tagName(vehicleTag(a)) }}</th>
+                  <th>{{ b }} · {{ tagName(vehicleTag(b)) }}</th>
                   <th>对比</th>
                 </tr>
               </thead>
@@ -797,6 +1149,13 @@ function applySet() {
               <h2>粘贴单台整机清单</h2>
               <p class="muted">从 PLM 导出表格中复制一列纯图号，不含标题、版本和路径，每行一件。</p>
               <label>整机唯一编码<input v-model.trim="form.id" placeholder="例如 TEST-001" /></label>
+              <b>整机所属平台</b
+              ><PlatformPicker
+                :busy="busy"
+                :tags="d.platforms"
+                v-model="importTag"
+                :create="inlineCreate"
+              />
               <div class="line">
                 <label>冻结版本<input v-model.trim="form.version" placeholder="V1" /></label
                 ><label>冻结日期<input type="date" v-model="form.frozen" /></label>
@@ -848,7 +1207,12 @@ function applySet() {
                   <tbody>
                     <tr v-for="r in rows">
                       <td>{{ r.row }}</td>
-                      <td>{{ r.id }}</td>
+                      <td>
+                        {{ r.id
+                        }}<small
+                          >{{ tagName(origin(r.id)) }} · {{ platforms.relation(r.id, importTag) }}</small
+                        >
+                      </td>
                       <td>{{ name(r.c) }}</td>
                       <td :class="{ red: r.invalid }">{{ r.flags.join(' · ') || '通过' }}</td>
                     </tr>
@@ -875,19 +1239,78 @@ function applySet() {
         </div>
         <div class="body">
           <div class="notice" v-if="error">{{ error }}</div>
+          <template v-if="dialog === '编辑平台' || dialog === '新建平台'"
+            ><label
+              >平台名称<input
+                v-model="editTag.name"
+                maxlength="32"
+                placeholder="例如 TE、TM 或自定义名称"
+            /></label>
+            <label
+              >图号前缀（选填）<input v-model="editTag.prefixes" placeholder="例如 TE3A TE3B"
+            /></label>
+            <p class="muted">
+              多个前缀用空格或逗号分隔。每个前缀只归属一个平台。修改前缀会重新识别未人工指定来源的总成。改名会同步到所有引用该标签的整机和方案。
+            </p>
+            <button class="primary" @click="saveTag" :disabled="busy || !editTag.name.trim()">
+              保存平台
+            </button></template
+          >
+          <template
+            v-if="dialog === '方案目标平台' || dialog === '标注整机平台' || dialog === '标注总成来源'"
+          >
+            <template v-if="dialog === '方案目标平台'">
+              <b>{{ base?.id }} · 参考整机所属平台 {{ tagName(vehicleTag(base?.id || '')) }}</b>
+              <p>目标平台只影响当前方案的借用判断和资源排序，保存方案后可继续使用。</p>
+            </template>
+            <template v-else>
+              <b>{{ assignKeys.length === 1 ? assignKeys[0] : '已选 ' + assignKeys.length + ' 项' }}</b>
+              <p v-if="assignType === 'part'">
+                按图号指定来源会应用于所有引用此图号的配置。选「按前缀识别」可取消人工指定。<span
+                  v-if="assignKeys.length === 1"
+                  >当前前缀 {{ prefixOf(assignKeys[0]) || '未识别' }} 对应
+                  {{ tagName(platforms.auto(assignKeys[0])) }}。</span
+                >
+              </p>
+              <p v-else>设置整机所属平台，不更改清单中总成的来源平台。</p>
+            </template>
+            <PlatformPicker
+              :busy="busy"
+              :tags="d.platforms"
+              v-model="assignment"
+              :create="inlineCreate"
+              :allow-auto="dialog === '标注总成来源'"
+            />
+            <button
+              class="primary"
+              :disabled="busy"
+              @click="dialog === '方案目标平台' ? useTarget() : bindTags()"
+            >
+              确认应用
+            </button>
+          </template>
           <template v-if="dialog === '选择参考整机' || dialog === '打开方案'">
             <input v-model="key" placeholder="输入整机代号或方案名" />
             <template v-if="dialog === '选择参考整机'">
-              <div v-for="r in d.boms.filter((r) => match(r.id, key)).slice(0, 80)" class="entry">
-                <b>{{ r.id }}</b>{{ r.version }} · {{ r.items.length }} 项<span class="fill"></span
+              <select v-model="refTag" aria-label="参考整机平台">
+                <option value="*">全部平台 · 目标平台优先</option>
+                <option value="">未标注</option>
+                <option v-for="t in d.platforms" :value="t.id">{{ t.name }}</option>
+              </select>
+              <div v-for="r in referenceList.slice(0, 80)" class="entry">
+                <span class="labelTag">{{ tagName(vehicleTag(r.id)) }}</span> <b>{{ r.id }}</b>{{
+                  r.version
+                }}
+                · {{ r.items.length }} 项<span class="fill"></span
                 ><button @click="load(r)">以此创建</button>
               </div>
               <small>显示前 80 条，输入完整编号可定位更多配置。</small></template
             >
             <template v-else>
               <div v-for="p in d.plans.filter((r) => match(r.name, key))" class="entry">
-                <b>{{ p.name }}</b>{{ p.base.id }}<span class="fill"></span
-                ><button @click="load(p.base, p)">打开</button
+                <b>{{ p.name }}</b>{{ p.base.id
+                }}<span class="labelTag">{{ tagName(p.platformId ?? vehicleTag(p.base.id)) }}</span
+                ><span class="fill"></span><button @click="load(p.base, p)">打开</button
                 ><button class="icon" @click="erasePlan(p)"><Trash2 /></button>
               </div>
               <p v-if="!d.plans.length">暂无已保存方案</p>
@@ -896,7 +1319,7 @@ function applySet() {
           >
           <template v-if="dialog === '保存方案'"
             ><label>方案名称<input v-model="planName" maxlength="80" /></label>
-            <p>保存参考快照及当前清单，不计入在产配置统计。</p>
+            <p>目标平台 · {{ tagName(targetTag) }}。保存参考快照及当前清单，不计入在产配置统计。</p>
             <button class="primary" @click="save" :disabled="busy || !planName.trim()">
               确认保存
             </button></template
@@ -925,14 +1348,39 @@ function applySet() {
                 target ? '按同分类列出在产资源，应用后重新计算关联。' : '从在产资源中选择要添加的总成。'
               }}
             </p>
-            <input v-model="key" placeholder="按图号、分类或名称筛选" />
-            <div class="entry" v-for="id in candidates.slice(0, 100)">
+            <div class="line">
+              <b>目标平台 · {{ tagName(targetTag) }}</b
+              ><small>同平台优先，跨平台仍可选</small>
+            </div>
+            <input v-model="key" placeholder="按图号、分类、名称或平台筛选" />
+            <div class="choiceTabs">
+              <button
+                v-for="v in ['', ...scopeChoices]"
+                :class="{ active: sourceScope === v }"
+                @click="sourceScope = v"
+              >
+                {{ v || '全部来源' }}
+              </button>
+            </div>
+            <div class="entry" v-for="id in candidates.slice(0, limit)">
               <div>
-                <b>{{ id }}</b><small>{{ label(id) }} · {{ idx.byId.get(id)?.length }} 个配置</small>
+                <b>{{ id }}</b>　<span
+                  :class="[
+                    'tag',
+                    relation(id) === '同平台' ? 'green' : relation(id) === '跨平台' ? 'blue' : 'grey',
+                  ]"
+                  >{{ tagName(origin(id)) }} · {{ relation(id) }}</span
+                >
+                <small
+                  >{{ label(id) }} ·
+                  <template v-if="targetTag">目标平台 {{ uses(id) }} 个 / </template>全部
+                  {{ idx.byId.get(id)?.length }} 个配置</small
+                >
               </div>
               <span class="fill"></span
               ><button @click="apply(id)">{{ target ? '应用替换' : '添加' }}</button>
             </div>
+            <button v-if="limit < candidates.length" @click="limit += 100">加载更多</button>
             <p v-if="!candidates.length">暂无符合条件的其他资源</p></template
           >
           <template v-if="dialog === '搭配依据' && picked">
@@ -945,19 +1393,30 @@ function applySet() {
             <p v-if="picked.record">已录依据 · {{ picked.record.note }}</p>
             <h3>同配记录</h3>
             <select v-model="other">
-              <option v-for="x in unique([picked.id, ...picked.options]).filter(Boolean)" :value="x">
-                {{ x }} {{ x === picked.id ? '· 当前' : '' }}
+              <option
+                v-for="x in unique([picked.id, ...ordered(picked.options)]).filter(Boolean)"
+                :value="x"
+              >
+                {{ x }} · {{ tagName(origin(x)) }} · {{ relation(x) }}
+                {{ x === picked.id ? '· 当前' : '' }}
               </option>
             </select>
             <div class="line">
-              <p>{{ supporting.length }} / {{ picked.total }} 个配置共同使用</p>
+              <p>
+                全部 {{ supporting.length }} / {{ picked.total }} 个配置共同使用<small v-if="targetTag"
+                  >{{ tagName(targetTag) }} 内 {{ sameCount(supporting) }} /
+                  {{ uses(picked.source) }} 个配置共同使用</small
+                >
+              </p>
               <span class="fill"></span>
               <button v-if="other && other !== picked.id" @click="swapLinked(other)">
                 应用此关联件
               </button>
             </div>
             <div class="refs">
-              <button v-for="v in supporting" class="link" @click="inspect(v)">{{ v.id }}</button>
+              <button v-for="v in supporting" class="link" @click="inspect(v)">
+                {{ v.id }} · {{ tagName(vehicleTag(v.id)) }}
+              </button>
             </div>
             <template v-if="picked.id && other === picked.id"
               ><h3>记录当前图号对的工程结论</h3>
@@ -975,17 +1434,27 @@ function applySet() {
           >
           <template v-if="dialog === '总成应用记录'">
             <h3>{{ part }} · {{ label(part) }}</h3>
+            <button class="labelTag" :disabled="!idx.byId.has(part)" @click="beginBind('part', [part])">
+              <Tag />来源平台 · {{ tagName(origin(part)) }} ·
+              {{ platforms.overrides.has(part) ? '手动指定' : '前缀识别' }}
+            </button>
             <p>当前应用于 {{ idx.byId.get(part)?.length || 0 }} 个在产配置</p>
-            <div class="refs tall">
-              <button v-for="v in idx.byId.get(part)" class="link" @click="inspect(v)">
-                {{ v.id }}
-              </button>
-            </div></template
+            <details v-for="g in refsForPart" :open="g.id === targetTag">
+              <summary>
+                {{ tagName(g.id) }} · {{ g.refs.length }} 个配置
+                {{ origin(part) && g.id && g.id !== origin(part) ? ' · 跨平台借用' : '' }}
+              </summary>
+              <div class="refs">
+                <button class="link" v-for="v in g.refs" @click="inspect(v)">{{ v.id }}</button>
+              </div>
+            </details></template
           >
           <template v-if="dialog === '整机明细' && detail">
             <div class="line">
-              <b>{{ detail.id }}</b>{{ detail.version }} · {{ detail.frozen }}<span class="fill"></span
-              ><button class="primary" @click="load(detail)">创建方案</button>
+              <b>{{ detail.id }}</b>{{ detail.version }} · {{ detail.frozen
+              }}<button class="labelTag" @click="beginBind('vehicle', [detail.id])">
+                <Tag />{{ tagName(vehicleTag(detail.id)) }}</button
+              ><span class="fill"></span><button class="primary" @click="load(detail)">创建方案</button>
             </div>
             <details v-if="history.length">
               <summary>历史快照 · {{ history.length }}</summary>
@@ -1001,7 +1470,13 @@ function applySet() {
                 <tr v-for="id in detail.items" @click="view(id)">
                   <td>{{ code(id) }}</td>
                   <td>{{ label(id) }}</td>
-                  <td>{{ id }}</td>
+                  <td>
+                    {{ id
+                    }}<small
+                      >{{ tagName(origin(id)) }} ·
+                      {{ platforms.relation(id, vehicleTag(detail.id)) }}</small
+                    >
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -1043,12 +1518,15 @@ function applySet() {
               <select :value="pos" @change="chooseSet" aria-label="选择历史组合">
                 <option v-for="(x, i) in options" :value="i">
                   {{ x.refs[0].id }} 等 {{ x.refs.length }} 个配置 ·
+                  {{ targetTag ? '目标平台 ' + x.local + ' 个 · ' : '' }}
                   {{ x.exact ? '整组相同' : x.gap.length + ' 项差异'
                   }}{{ x.complete ? '' : ' · 清单缺项' }}
                 </option>
               </select>
               <div class="refs">
-                <button class="link" v-for="v in set.refs" @click="inspect(v)">{{ v.id }}</button>
+                <button class="link" v-for="v in set.refs" @click="inspect(v)">
+                  {{ v.id }} · {{ tagName(vehicleTag(v.id)) }}
+                </button>
               </div>
               <p v-if="set.exact" class="hint">该组图号与当前方案相同。确认所有适用接口后再借用。</p>
               <template v-else
@@ -1064,6 +1542,8 @@ function applySet() {
                   />{{ r.c }} {{ name(r.c) }}
                   <small class="mono"
                     >{{ r.from.join('、') || '未列' }} → {{ r.to.join('、') || '未列' }}</small
+                  ><small v-for="id in r.to"
+                    >{{ tagName(origin(id)) }} · {{ relation(id) }}</small
                   ></label
                 >
                 <div class="line">
@@ -1079,6 +1559,10 @@ function applySet() {
           <template v-if="dialog === '使用说明'"
             ><h3>1　选择基准</h3>
             <p>点击参考整机编码切换配置。模拟库中所有 DM 图号均为合成数据。</p>
+            <h3>平台标签</h3>
+            <p>
+              在「平台标签」登记名称和可选图号前缀。在整机库、总成库点击标签或多选批量标注。方案默认沿用参考整机平台，点击目标平台可切换。跨平台借用仍可选，使用记录仅作为参考。
+            </p>
             <h3>三维查看</h3>
             <p>
               拖动旋转，右键平移，滚轮缩放。点模型或标注切换总成，用下拉框精确定位。可切换分系统视图、拖动拆分滑块，点「单独查看」检查内部件。大图按

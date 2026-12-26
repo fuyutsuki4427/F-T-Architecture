@@ -1,13 +1,16 @@
+import type { Platform, Binding } from './platforms.ts'
 export type Category = { code: string; name: string; module: string; note: string; groupName: string }
 export type Rule = { a: string; b: string; kind: string; check: string }
 export type Decision = { left: string; right: string; state: string; note: string }
 export type Bom = { id: string; version: string; frozen: string; items: string[] }
-export type Plan = { name: string; base: Bom; items: string[]; focus: string }
+export type Plan = { platformId?: string; name: string; base: Bom; items: string[]; focus: string }
 export type State = {
   demo: boolean
   rev: number
   dict: Category[]
   boms: Bom[]
+  platforms: Platform[]
+  bindings: Binding[]
   plans: Plan[]
   rules: Rule[]
   decisions: Decision[]

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { normalize, tagKey } from './platforms.ts'
+import type { Platform } from './platforms.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
 import { generate, initial } from './fixtures.ts'
@@ -33,6 +36,58 @@ export class Store {
       if (demo) for (const b of generate()) this.put('boms', b.id, b)
       db.exec('COMMIT')
     }
+    // Backfill tag metadata once, without changing any BOM contents or plan snapshots.
+    if (demo && !this.read('migration', 'platforms-v1')) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        for (const [i, letter] of [...'ABCD'].entries()) {
+          const id = 'demo-' + letter
+          this.put('platforms', id, { id, name: '平台 ' + letter, prefixes: ['DM1' + i] })
+        }
+        for (const r of generate())
+          if (this.read('boms', r.id)) this.bind('vehicle', r.id, 'demo-' + r.id[4])
+        this.put('migration', 'platforms-v1', { done: true })
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    }
+  }
+  private platform(id: string) {
+    check(id === '' || (valid(id) && this.read('platforms', id)), '请选择已创建的平台')
+    return id
+  }
+  private bind(type: 'vehicle' | 'part', key: string, platformId: string) {
+    const binding = type + ':' + key
+    if ((platformId === 'auto' && type === 'part') || (type === 'vehicle' && platformId === '')) {
+      this.db.prepare("DELETE FROM docs WHERE kind='bindings' AND key=?").run(binding)
+    } else this.put('bindings', binding, { type, key, platformId: this.platform(platformId) })
+  }
+  private saveTag(p: Platform) {
+    check(label(p.name, 80), '请填写平台名称')
+    const name = normalize(p.name)
+    check(
+      !['未标注', '未判定', '全部平台', '按前缀识别'].includes(name),
+      '该名称用于系统筛选，请换一个名称',
+    )
+    check(name.length <= 32, '平台名称限 32 个字符')
+    const id = p.id || randomUUID()
+    check(!p.id || (valid(id) && this.read('platforms', id)), '平台已不存在')
+    check(
+      Array.isArray(p.prefixes) &&
+        p.prefixes.every((v) => typeof v === 'string' && /^[a-zA-Z0-9]{4}$/.test(v)),
+      '图号前缀为 4 位英文字母或数字',
+    )
+    const prefixes = [...new Set(p.prefixes.map((s) => s.toUpperCase()))]
+    const other = this.db.prepare("SELECT body FROM docs WHERE kind='platforms' AND key<>?").all(id)
+    for (const row of other) {
+      const t: Platform = JSON.parse(String(row.body))
+      check(tagKey(name) !== tagKey(t.name), '同名平台已存在，请直接选择')
+      const conflict = t.prefixes.find((v) => prefixes.includes(v))
+      check(!conflict, conflict + ' 已归属「' + t.name + '」，请先解除原映射')
+    }
+    this.put('platforms', id, { id, name, prefixes })
   }
   put(kind: string, key: string, obj: unknown) {
     this.db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(kind, key, JSON.stringify(obj))
@@ -61,6 +116,8 @@ export class Store {
       dict,
       rev: this.rev(),
       boms: all('boms'),
+      platforms: all('platforms').sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+      bindings: all('bindings'),
       plans: all('plans'),
       rules: all('rules'),
       decisions: all('decisions'),
@@ -71,7 +128,29 @@ export class Store {
     db.exec('BEGIN IMMEDIATE')
     try {
       check(rev === this.rev(), '数据已更新，请保留草稿并刷新后重试')
-      if (action === 'import' || action === 'retire') {
+      if (action === 'platform') {
+        this.saveTag(p)
+      } else if (action === 'bind') {
+        check(p.type === 'part' || p.type === 'vehicle')
+        check(Array.isArray(p.keys) && p.keys.length && p.keys.length <= 1500, '请选取 1 至 1500 个对象')
+        const keys = new Set<string>(p.keys)
+        const active =
+          p.type === 'part'
+            ? new Set(
+                this.db
+                  .prepare("SELECT body FROM docs WHERE kind='boms'")
+                  .all()
+                  .flatMap((r) => (JSON.parse(String(r.body)) as Bom).items),
+              )
+            : null
+        for (const key of keys) {
+          check(
+            valid(key) && (active ? active.has(key) : this.read('boms', key)),
+            '存在未入库或停产的对象，未修改',
+          )
+          this.bind(p.type, key, p.platformId)
+        }
+      } else if (action === 'import' || action === 'retire') {
         check(valid(p.id), '整机编码仅支持英文、数字、点、下划线和短横线')
         const prev: Bom = this.read('boms', p.id)
         if (prev)
@@ -89,6 +168,7 @@ export class Store {
           )
           check(new Date(p.frozen).toISOString().startsWith(p.frozen), '冻结日期无效')
           check(!prev || p.frozen >= prev.frozen, '冻结日期早于当前记录，请核对')
+          if ('platformId' in p) this.bind('vehicle', p.id, p.platformId)
           this.put('boms', p.id, { id: p.id, items: p.items, version: p.version, frozen: p.frozen })
         }
       } else if (action === 'plan') {
@@ -102,6 +182,7 @@ export class Store {
             p.items.includes(p.focus),
         )
         this.put('plans', p.name, {
+          ...('platformId' in p ? { platformId: this.platform(p.platformId) } : {}),
           name: p.name,
           focus: p.focus,
           items: p.items,

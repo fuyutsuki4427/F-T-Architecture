@@ -15,7 +15,7 @@ assert subprocess.check_output([node,'-p','process.version+" "+process.arch']).s
 lic=root/'work/NODE-LICENSE.txt'
 assert lic.stat().st_size>50000
 files=['package.json','启动模拟版.cmd','启动正式库.cmd','private/dictionary.json','web/index.html','docs/快速开始.md','docs/内网部署.md']
-files+=['server/'+n+'.ts' for n in ['domain','main','fixtures','store']]
+files+=['server/'+n+'.ts' for n in ['domain','main','fixtures','store','platforms']]
 files+=[p.relative_to(root).as_posix() for p in (root/'web/assets').iterdir() if p.suffix in ('.css','.js','.glb')]
 with zipfile.ZipFile(out/(name+'.zip'),'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
  for f in files:
