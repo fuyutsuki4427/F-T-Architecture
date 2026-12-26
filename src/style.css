@@ -352,6 +352,52 @@ header .sub {
   width: 18px;
   height: 18px;
 }
+.machine-card {
+  container-type: inline-size;
+}
+.cardtitle.machine-title {
+  padding-block: 9px;
+}
+.panel-modes {
+  display: flex;
+  background: #edf2f5;
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
+.panel-modes button {
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 11px;
+  font-size: 12px;
+  color: #51667a;
+  background: transparent;
+}
+.panel-modes button[aria-pressed='true'] {
+  background: white;
+  color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #17384b24;
+}
+.panel-hidden .machine-title {
+  border-bottom: 0;
+}
+.panel-hidden .list {
+  max-height: max(490px, calc(100vh - 440px));
+}
+@container (max-width: 545px) {
+  .machine-title {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .machine-title .legend {
+    order: 1;
+    width: 100%;
+  }
+  .panel-modes button {
+    padding-inline: 8px;
+  }
+}
 .legend {
   font-size: 12px;
   color: #5b7081;

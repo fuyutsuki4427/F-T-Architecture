@@ -5,6 +5,7 @@ import { assemblies, views, pickKeys } from './assemblies'
 import type { Pin, studio } from './studio'
 import MachineFlat from './MachineFlat.vue'
 const p = defineProps<{
+  compact: boolean
   reference: string
   selected: string
   available: string[]
@@ -163,7 +164,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div v-if="failed" class="blueprint">
+  <div v-if="failed" class="blueprint" :class="{ reduced: compact }">
     <MachineFlat
       :selected="selected"
       :available="available"
@@ -173,7 +174,7 @@ onBeforeUnmount(() => {
     />
     <small>三维加载失败 · 已回退到二维示意，请检查 WebGL 2 和模型文件</small>
   </div>
-  <section v-else :class="['viewer', { big }]">
+  <section v-else :class="['viewer', { big, reduced: compact && !big }]">
     <div class="viewerTop">
       <select
         aria-label="系统视图"
@@ -325,7 +326,7 @@ onBeforeUnmount(() => {
         /><b>{{ explode }}%</b></label
       >
     </div>
-    <div class="strip">
+    <div v-if="!compact || big" class="strip">
       <button
         v-for="i in strip"
         :key="i"
@@ -426,6 +427,16 @@ onBeforeUnmount(() => {
   position: relative;
   min-height: 0;
   height: clamp(300px, 24vw, 437px);
+}
+.reduced .stage,
+.blueprint.reduced :deep(svg) {
+  height: clamp(156px, 13vw, 210px);
+}
+.reduced .viewerTop {
+  padding-top: 6px;
+}
+.reduced .viewerFoot {
+  padding-bottom: 6px;
 }
 .big .stage {
   flex: 1;

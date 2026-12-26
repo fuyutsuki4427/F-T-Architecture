@@ -164,7 +164,7 @@ export function studio(
     }
     const { view, selected, available } = state
     const candidates = [...new Set([selected, ...views[view].pins.split(' '), ...available])]
-    const max = width < 480 ? 1 : width < 630 ? 2 : 3
+    const max = width < 480 ? 1 : width < 630 || height < 230 ? 2 : 3
     const columns: Pin[][] = [[], []]
     for (const id of candidates) {
       const part = parts.get(id)
@@ -193,7 +193,7 @@ export function studio(
     width = Math.max(1, canvas.clientWidth)
     height = Math.max(1, canvas.clientHeight)
     renderer.setSize(width, height, false)
-    if (ready && state) fit()
+    if (ready && state) fit(true)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)

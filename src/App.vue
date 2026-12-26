@@ -637,6 +637,31 @@ watch(importTag, () => (review.value = false))
 const scopeChoices = ['同平台', '跨平台', '未判定']
 const limit = ref(100)
 watch([sourceScope, key], () => (limit.value = 100))
+
+const panelModes = [
+  ['standard', '标准'],
+  ['compact', '缩小'],
+  ['hidden', '隐藏'],
+] as const
+type PanelMode = (typeof panelModes)[number][0]
+const panelKey = 't-architecture.machinePanel'
+function readPanelMode(): PanelMode {
+  try {
+    const saved = localStorage.getItem(panelKey)
+    return panelModes.find(([mode]) => mode === saved)?.[0] ?? 'standard'
+  } catch {
+    return 'standard'
+  }
+}
+const panelMode = ref(readPanelMode())
+function setPanelMode(mode: PanelMode) {
+  panelMode.value = mode
+  try {
+    localStorage.setItem(panelKey, mode)
+  } catch {
+    say('浏览器无法保存三维总成显示设置，本次切换仍然有效。')
+  }
+}
 </script>
 <template>
   <div v-if="!state" class="empty">{{ failure || '正在读取本机资源库…' }}</div>
@@ -723,14 +748,26 @@ watch([sourceScope, key], () => (limit.value = 100))
               </button>
             </div>
             <div class="workspace">
-              <section class="col">
-                <div class="card">
-                  <div class="cardtitle">
+              <section class="col" :class="{ 'panel-hidden': panelMode === 'hidden' }">
+                <div class="card machine-card">
+                  <div class="cardtitle machine-title">
                     <h2><Layers />三维总成</h2>
                     <span class="fill"></span>
-                    <div class="legend"><i></i>当前总成 <i></i>直接关联 <i></i>已变更</div>
+                    <div v-if="panelMode !== 'hidden'" class="legend">
+                      <i></i>当前总成 <i></i>直接关联 <i></i>已变更
+                    </div>
+                    <div class="panel-modes" role="group" aria-label="三维总成显示方式">
+                      <button
+                        v-for="[mode, title] in panelModes"
+                        :key="mode"
+                        :aria-pressed="panelMode === mode"
+                        @click="setPanelMode(mode)"
+                      >
+                        {{ title }}
+                      </button>
+                    </div>
                   </div>
-                  <div>
+                  <div v-if="panelMode !== 'hidden'">
                     <div class="casebar" v-if="examples.length" aria-label="模拟案例">
                       <span>模拟案例</span>
                       <button
@@ -744,6 +781,7 @@ watch([sourceScope, key], () => (limit.value = 100))
                       </button>
                     </div>
                     <Machine
+                      :compact="panelMode === 'compact'"
                       :reference="base.id"
                       :selected="code(focus)"
                       :available="source"
@@ -1595,6 +1633,9 @@ watch([sourceScope, key], () => (limit.value = 100))
               在「平台标签」登记名称和可选图号前缀。在整机库、总成库点击标签或多选批量标注。方案默认沿用参考整机平台，点击目标平台可切换。跨平台借用仍可选，使用记录仅作为参考。
             </p>
             <h3>三维查看</h3>
+            <p>
+              在「三维总成」标题栏选择「缩小」可腾出更多空间查看清单。选择「隐藏」后，点击同一位置的「标准」或「缩小」即可恢复。当前浏览器会记住选择。
+            </p>
             <p>
               拖动旋转，右键平移，滚轮缩放。点模型或标注切换总成，用下拉框精确定位。可切换分系统视图、拖动拆分滑块，点「单独查看」检查内部件。大图按
               Esc 返回。三维模型仅按分类示意，不推断图号间的实际尺寸或干涉。
