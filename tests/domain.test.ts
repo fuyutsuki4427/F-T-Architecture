@@ -10,7 +10,7 @@ const store = new Store(':memory:', true),
   item = base.items[0],
   swap = idx.byCode.get('311')![1]
 const newer = [swap, ...base.items.slice(1)]
-const mini = (id: string, items: string[]) => ({ id, items, frozen: '2026-01-01', version: '1' })
+const mini = (id: string, items: string[]) => ({ id, items, version: 'S' })
 test('600 original configurations plus three examples, all classified', () => {
   assert.equal(new Set(s.boms.map((b) => b.items.join('|'))).size, 603)
   assert.equal(s.boms.filter((b) => b.items.length === 40).length, 600)
@@ -89,9 +89,9 @@ test('clean store, original snapshot, optimistic lock, stale update rollback, re
   assert.equal(db.state().boms.length, 0)
   db.change('import', base, 0)
   assert.throws(() => db.change('import', base, 0))
-  assert.throws(() => db.change('import', { ...base, frozen: '2024-01-01' }, 1))
+  assert.throws(() => db.change('import', { ...base, version: 'V1' }, 1))
   assert.equal(db.history(base.id).length, 0)
-  db.change('import', { ...base, items: newer, version: '2' }, 1)
+  db.change('import', { ...base, items: newer, version: 'S转A' }, 1)
   assert.deepEqual(db.history(base.id)[0].bom, base)
   db.change('plan', { name: 'trial', base, items: newer, focus: swap }, 2)
   assert.equal(db.state().boms.length, 1)

@@ -4,8 +4,8 @@ import type { Platform } from './platforms.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
 import { generate, initial, variants, variantRules } from './fixtures.ts'
-import { code, pair, states, valid } from './domain.ts'
-import type { Bom, Category, State, Rule } from './domain.ts'
+import { code, pair, states, valid, currentVersion } from './domain.ts'
+import type { Bom, Category, State, Rule, Decision } from './domain.ts'
 const dict: Category[] = JSON.parse(
   readFileSync(new URL('../private/dictionary.json', import.meta.url), 'utf8'),
 ).rows.filter((d: Category) => d.code)
@@ -81,6 +81,39 @@ export class Store {
         throw e
       }
     }
+    // Only the unchanged synthetic V1 fixtures have a known replacement status.
+    if (demo && !this.read('migration', 'bomStatusV1')) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        let changed = false
+        for (const seed of [...generate(), ...variants()]) {
+          const old = this.read('boms', seed.id)
+          if (
+            old?.version === 'V1' &&
+            old.frozen === '2026-01-01' &&
+            JSON.stringify(old.items) === JSON.stringify(seed.items)
+          ) {
+            this.snapshot(old)
+            this.put('boms', seed.id, seed)
+            changed = true
+          }
+        }
+        this.put('migration', 'bomStatusV1', { done: true })
+        if (changed) db.exec('UPDATE meta SET rev=rev+1')
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    }
+  }
+  private snapshot(bom: Bom) {
+    this.db
+      .prepare("INSERT INTO history(id,stamp,body) VALUES(?,datetime('now'),?)")
+      .run(bom.id, JSON.stringify(bom))
+  }
+  private remove(kind: string, key: string) {
+    this.db.prepare('DELETE FROM docs WHERE kind=? AND key=?').run(kind, key)
   }
   private platform(id: string) {
     check(id === '' || (valid(id) && this.read('platforms', id)), '请选择已创建的平台')
@@ -142,23 +175,73 @@ export class Store {
     return Number(this.db.prepare('SELECT rev FROM meta').get()!.rev)
   }
   state(): State {
+    // Preserve unrecognized legacy values in storage until a user verifies the status.
+    const visible = (b: Bom): Bom => ({ id: b.id, version: currentVersion(b.version), items: b.items })
     const all = (k: string) =>
       this.db
         .prepare('SELECT body FROM docs WHERE kind=? ORDER BY key')
         .all(k)
         .map((r) => JSON.parse(String(r.body)))
     return {
+      resourceEditing: true,
       demo: this.demo,
       dict,
       rev: this.rev(),
-      boms: all('boms'),
+      boms: all('boms').map(visible),
       platforms: all('platforms').sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
       bindings: all('bindings'),
-      plans: all('plans'),
+      plans: all('plans').map((p) => ({ ...p, base: visible(p.base) })),
       rules: all('rules').map(withScope),
       partChecks: all('partChecks'),
       decisions: all('decisions'),
     }
+  }
+  private editPart(p: { original: string; id: string; platformId: string; affected: number }) {
+    const { original, id, platformId } = p
+    const state = this.state()
+    const refs = state.boms.filter((b) => b.items.includes(original))
+    check(refs.length > 0 && refs.length === p.affected, '图号引用范围已变化，请重新核对')
+    const oldTag = this.read('bindings', 'part:' + original)?.platformId ?? 'auto'
+    check(id !== original || platformId !== oldTag, '没有修改内容')
+    if (id !== original) {
+      check(
+        !state.boms.some((b) => b.items.includes(id)),
+        '新图号已在使用，不能合并。请在整机清单中逐台替换',
+      )
+      const involves = (r: Decision, key: string) => r.left === key || r.right === key
+      check(
+        !this.read('bindings', 'part:' + id) &&
+          !this.read('partChecks', id) &&
+          !state.decisions.some((r) => involves(r, id)),
+        '新图号已有维护记录，不能覆盖',
+      )
+      const records = state.decisions.filter((r) => involves(r, original))
+      check(
+        !records.length || code(original) === code(id),
+        '原图号有工程结论，不能跨分类转移，请在整机清单中修改',
+      )
+      for (const ref of refs) {
+        const bom: Bom = this.read('boms', ref.id)
+        this.snapshot(bom)
+        this.put('boms', bom.id, {
+          ...bom,
+          items: bom.items.map((item) => (item === original ? id : item)),
+        })
+      }
+      const notes = this.read('partChecks', original)
+      if (notes) {
+        this.put('partChecks', id, { ...notes, id })
+        this.remove('partChecks', original)
+      }
+      for (const r of records) {
+        const left = r.left === original ? id : r.left
+        const right = r.right === original ? id : r.right
+        this.remove('decisions', pair(r.left, r.right))
+        this.put('decisions', pair(left, right), { ...r, left, right })
+      }
+      this.remove('bindings', 'part:' + original)
+    }
+    this.bind('part', id, platformId)
   }
   change(action: string, p: any, rev: number) {
     const db = this.db
@@ -182,26 +265,48 @@ export class Store {
           )
           this.bind(p.type, key, p.platformId)
         }
-      } else if (action === 'import' || action === 'retire') {
+      } else if (action === 'editPart') {
+        check(valid(p.original) && valid(p.id) && p.confirmed === p.original, '请核对并确认原总成图号')
+        this.editPart(p)
+      } else if (action === 'import' || action === 'retire' || action === 'editVehicle') {
         check(valid(p.id), '整机编码仅支持英文、数字、点、下划线和短横线')
-        const prev: Bom = this.read('boms', p.id)
-        if (prev)
-          db.prepare("INSERT INTO history(id,stamp,body) VALUES(?,datetime('now'),?)").run(
-            p.id,
-            JSON.stringify(prev),
-          )
+        const editing = action === 'editVehicle'
+        const original = editing ? p.original : p.id
+        check(valid(original), '原整机编码无效')
+        const prev: Bom = this.read('boms', original)
+        if (editing) {
+          check(prev && p.confirmed === original, '请核对并确认原整机编码')
+          this.platform(p.platformId)
+          if (original !== p.id) {
+            check(
+              !this.read('boms', p.id) &&
+                !this.read('bindings', 'vehicle:' + p.id) &&
+                !this.history(p.id).length,
+              '整机编码已使用或已有历史，不能覆盖',
+            )
+          } else {
+            check(
+              prev.version !== p.version ||
+                JSON.stringify(prev.items) !== JSON.stringify(p.items) ||
+                (this.read('bindings', 'vehicle:' + original)?.platformId ?? '') !== p.platformId,
+              '没有修改内容',
+            )
+          }
+        }
+        if (prev) this.snapshot(prev)
         if (action === 'retire') {
           check(prev, '整机不存在')
           db.prepare("DELETE FROM docs WHERE kind='boms' AND key=?").run(p.id)
         } else {
-          check(
-            list(p.items) && label(p.version) && /^\d{4}-\d\d-\d\d$/.test(p.frozen),
-            '请检查清单、版本和冻结日期',
-          )
-          check(new Date(p.frozen).toISOString().startsWith(p.frozen), '冻结日期无效')
-          check(!prev || p.frozen >= prev.frozen, '冻结日期早于当前记录，请核对')
+          check(list(p.items), '请检查清单，需包含 1～500 行有效图号')
+          check(currentVersion(p.version), '当前版本仅允许 S、S转A、A')
+          if (original !== p.id) {
+            this.remove('boms', original)
+            this.remove('bindings', 'vehicle:' + original)
+            db.prepare('UPDATE history SET id=? WHERE id=?').run(p.id, original)
+          }
           if ('platformId' in p) this.bind('vehicle', p.id, p.platformId)
-          this.put('boms', p.id, { id: p.id, items: p.items, version: p.version, frozen: p.frozen })
+          this.put('boms', p.id, { id: p.id, items: p.items, version: p.version })
         }
       } else if (action === 'plan') {
         check(
@@ -209,8 +314,7 @@ export class Store {
             list(p.items) &&
             valid(p.base.id) &&
             list(p.base.items) &&
-            label(p.base.version) &&
-            label(p.base.frozen) &&
+            (currentVersion(p.base.version) || p.base.version === '') &&
             p.items.includes(p.focus),
         )
         this.put('plans', p.name, {
@@ -218,7 +322,7 @@ export class Store {
           name: p.name,
           focus: p.focus,
           items: p.items,
-          base: { id: p.base.id, version: p.base.version, frozen: p.base.frozen, items: p.base.items },
+          base: { id: p.base.id, version: p.base.version, items: p.base.items },
         })
       } else if (action === 'deletePlan') {
         check(label(p.name))

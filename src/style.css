@@ -1033,6 +1033,19 @@ summary {
   accent-color: var(--green);
   cursor: pointer;
 }
+.resource-edit {
+  color: #476479;
+  padding: 4px 8px;
+  gap: 5px;
+  font-size: 12px;
+}
+.resource-edit svg {
+  width: 13px;
+  height: 13px;
+}
+.link + .resource-edit {
+  margin-left: 14px;
+}
 .entry .tag {
   white-space: normal;
   overflow-wrap: anywhere;

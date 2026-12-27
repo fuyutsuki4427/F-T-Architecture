@@ -1,0 +1,133 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { Store } from '../server/store.ts'
+
+const original = 'DM10311010000K',
+  corrected = 'DM10311010000',
+  linked = 'DM10312010000K'
+const first = { id: 'T01', version: 'S', items: [original, original, linked] }
+const second = { id: 'T02', version: 'A', items: [original, linked] }
+const edit = { ...first, original: first.id, confirmed: first.id, platformId: '', version: 'S转A' }
+const rename = { original, confirmed: original, id: corrected, affected: 2, platformId: 'auto' }
+
+test('only the three versions are writable, including on legacy databases', (t) => {
+  const s = new Store(':memory:', false)
+  t.after(() => s.db.close())
+  const legacy = { ...first, version: 'V2', frozen: '2025-01-01' }
+  s.put('boms', legacy.id, legacy)
+  assert.equal(s.state().boms[0].version, '')
+  assert.ok(!('frozen' in s.state().boms[0]))
+  for (const version of ['', undefined, 's', 'S 转 A', 'S转A ', 'V1', 'B', 42]) {
+    for (const action of ['import', 'editVehicle'])
+      assert.throws(() => s.change(action, { ...edit, version }, 0), /当前版本/)
+  }
+  assert.deepEqual(s.read('boms', first.id), legacy)
+  assert.equal(s.history(first.id).length, 0)
+  s.change('editVehicle', edit, 0)
+  assert.deepEqual(s.history(first.id)[0].bom, legacy)
+  assert.equal(s.state().boms[0].version, 'S转A')
+  s.change('import', first, 1)
+  s.change('import', second, 2)
+  assert.deepEqual(s.state().boms, [first, second])
+})
+
+test('vehicle edits require confirmation, preserve prior IDs in history and reject stale or conflicting writes', (t) => {
+  const s = new Store(':memory:', false)
+  t.after(() => s.db.close())
+  s.change('platform', { name: '平台甲', prefixes: [] }, 0)
+  const platformId = s.state().platforms[0].id
+  s.change('import', { ...first, platformId }, 1)
+  s.change('import', second, 2)
+  for (const bad of [
+    { confirmed: '' },
+    { id: second.id },
+    { items: [] },
+    { platformId: 'missing' },
+    { original: 'missing', confirmed: 'missing' },
+  ])
+    assert.throws(() => s.change('editVehicle', { ...edit, ...bad }, 3))
+  assert.equal(s.history(first.id).length, 0)
+  s.change('editVehicle', { ...edit, platformId }, 3)
+  assert.throws(() => s.change('editVehicle', edit, 3), /已更新/)
+  s.change('editVehicle', { ...edit, id: 'T03', platformId, items: [corrected, linked] }, 4)
+  assert.equal(s.read('boms', first.id), null)
+  assert.deepEqual(s.read('boms', 'T03').items, [corrected, linked])
+  assert.deepEqual(s.read('boms', second.id), second)
+  assert.deepEqual(
+    s.history('T03').map((h) => [h.bom.id, h.bom.version]),
+    [
+      ['T01', 'S转A'],
+      ['T01', 'S'],
+    ],
+  )
+  assert.deepEqual(s.state().bindings, [{ type: 'vehicle', key: 'T03', platformId }])
+})
+
+test('part correction updates every occurrence and related knowledge atomically but keeps plan snapshots', (t) => {
+  const s = new Store(':memory:', false)
+  t.after(() => s.db.close())
+  const write = (action: string, payload: unknown) => s.change(action, payload, s.rev())
+  write('import', first)
+  write('import', second)
+  write('bind', { type: 'part', keys: [original], platformId: '' })
+  write('partChecks', { id: original, checks: ['核对支承'] })
+  const decision = { left: linked, right: original, state: '条件匹配', note: '检查' }
+  write('decision', decision)
+  const plan = { name: '方案', base: first, items: first.items, focus: original }
+  write('plan', plan)
+  const before = s.state()
+  for (const bad of [
+    { confirmed: '' },
+    { affected: 1 },
+    { id: linked },
+    { id: 'DM10320010000K' },
+    { platformId: 'missing' },
+  ]) {
+    assert.throws(() => write('editPart', { ...rename, ...bad }))
+    assert.deepEqual(s.state(), before)
+    assert.equal(s.history(first.id).length, 0)
+  }
+  write('editPart', { ...rename, platformId: '' })
+  const after = s.state()
+  assert.deepEqual(
+    after.boms.map((b) => b.items),
+    [
+      [corrected, corrected, linked],
+      [corrected, linked],
+    ],
+  )
+  assert.deepEqual(after.partChecks, [{ id: corrected, checks: ['核对支承'] }])
+  assert.deepEqual(after.bindings, [{ type: 'part', key: corrected, platformId: '' }])
+  assert.deepEqual(after.decisions, [{ ...decision, right: corrected }])
+  assert.deepEqual(after.plans, [plan])
+  for (const b of [first, second]) assert.deepEqual(s.history(b.id)[0].bom, b)
+})
+
+test('demo upgrade updates unchanged fixtures only and never repeats', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ta-version-'))
+  const file = join(dir, 'demo.sqlite')
+  let db = new Store(file, true)
+  try {
+    const [a, b] = db.state().boms
+    const legacy = { ...a, version: 'V1', frozen: '2026-01-01' }
+    db.put('boms', a.id, legacy)
+    db.put('boms', b.id, { ...legacy, id: b.id, items: [original] })
+    db.db.exec("DELETE FROM docs WHERE kind='migration' AND key='bomStatusV1'")
+    db.db.close()
+    db = new Store(file, true)
+    assert.deepEqual(db.read('boms', a.id), a)
+    assert.equal(db.read('boms', b.id).version, 'V1')
+    assert.deepEqual(db.history(a.id)[0].bom, legacy)
+    const rev = db.rev()
+    db.db.close()
+    db = new Store(file, true)
+    assert.equal(db.rev(), rev)
+    assert.equal(db.history(a.id).length, 1)
+  } finally {
+    if (db.db.isOpen) db.db.close()
+    rmSync(dir, { recursive: true })
+  }
+})

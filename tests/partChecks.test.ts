@@ -8,7 +8,6 @@ const alternative = 'DM10311020000K'
 const bom = {
   id: 'CHECK-01',
   version: 'A',
-  frozen: '2026-01-01',
   items: [current, old, alternative, 'LEGACY-7'],
 }
 
@@ -39,7 +38,7 @@ test('checks follow the complete drawing across BOMs, without changing classific
   assert.throws(() => write(old, ['失效']), /在产/)
   assert.equal(store.read('partChecks', old), null)
   assert.deepEqual(store.read('partChecks', current).checks, ['修订'])
-  store.change('import', { ...bom, version: 'B' }, store.rev())
+  store.change('import', { ...bom, version: 'S转A' }, store.rev())
   assert.deepEqual(store.read('partChecks', 'LEGACY-7').checks, ['未识别分类也可维护'])
 })
 

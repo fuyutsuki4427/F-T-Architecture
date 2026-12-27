@@ -103,8 +103,7 @@ export function generate(n = 600): Bom[] {
     )
     return {
       id: 'SIM-' + ['A', 'B', 'C', 'D'][platform] + '-' + String(i + 1).padStart(4, '0'),
-      version: 'V1',
-      frozen: '2026-01-01',
+      version: 'A',
       items,
     }
   })

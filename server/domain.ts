@@ -3,9 +3,12 @@ export type Category = { code: string; name: string; module: string; note: strin
 export type Rule = { a: string; b: string; kind: string; check: string; preset?: boolean }
 export type PartChecks = { id: string; checks: string[] }
 export type Decision = { left: string; right: string; state: string; note: string }
-export type Bom = { id: string; version: string; frozen: string; items: string[] }
+export const versions = ['S', 'S转A', 'A']
+export const currentVersion = (v: string) => (versions.includes(v) ? v : '')
+export type Bom = { id: string; version: string; items: string[] }
 export type Plan = { platformId?: string; name: string; base: Bom; items: string[]; focus: string }
 export type State = {
+  resourceEditing: boolean
   demo: boolean
   rev: number
   dict: Category[]

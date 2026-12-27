@@ -28,6 +28,7 @@ import {
 } from 'lucide-vue-next'
 import Machine from './Machine.vue'
 import DrawingChecks from './DrawingChecks.vue'
+import ResourceEditor from './ResourceEditor.vue'
 import PlatformPicker from './PlatformPicker.vue'
 import { Tags, Tag, Pencil } from 'lucide-vue-next'
 import { platformIndex, tagKey, prefixOf } from '../server/platforms.ts'
@@ -36,6 +37,8 @@ import {
   code,
   parse,
   applicable,
+  versions,
+  currentVersion,
   demoCases,
   diff,
   indexBoms,
@@ -97,7 +100,35 @@ const a = ref(''),
 const history = ref<{ stamp: string; bom: Bom }[]>([]),
   detail = ref<Bom>()
 const rule = ref<Rule>({ a: '311', b: '312', kind: '安装', check: '' })
-const form = ref({ id: '', version: '', frozen: '', raw: '' })
+const form = ref({ id: '', version: '', raw: '' })
+const versionText = (value: string) => currentVersion(value) || '—'
+const editing = ref<Bom | string>()
+function openResource(resource: Bom | string) {
+  editing.value = resource
+  pop(typeof resource === 'string' ? '修改总成' : '修改整机')
+}
+async function saveResource(payload: { original: string; id: string; platformId: string }) {
+  const vehicle = typeof editing.value !== 'string'
+  const { original, id, platformId } = payload
+  if (!(await change(vehicle ? 'editVehicle' : 'editPart', payload))) return
+  if (vehicle) {
+    if (a.value === original) a.value = id
+    if (b.value === original) b.value = id
+    if (form.value.id === original) {
+      form.value.id = id
+      importTag.value = platformId
+    }
+  }
+  selectedRows.value = []
+  if (id !== original) {
+    q.value = id
+    libTag.value = '*'
+    group.value = ''
+    only.value = false
+  }
+  review.value = false
+  say('已更新资源库 · ' + id)
+}
 let timeout = 0
 function say(s: string) {
   toast.value = s
@@ -427,12 +458,11 @@ async function submit() {
       id: f.id,
       platformId: importTag.value,
       version: f.version,
-      frozen: f.frozen,
       items: rows.value.map((x) => x.id),
     })
   ) {
     const id = f.id
-    form.value = { id: '', version: '', frozen: '', raw: '' }
+    form.value = { id: '', version: '', raw: '' }
     a.value = id
     if (!b.value) b.value = d.value.boms.find((x) => x.id !== id)?.id || ''
     go(1)
@@ -598,11 +628,10 @@ async function bindTags() {
     keys = assignKeys.value
   const id = assignment.value
   if (
-    keys.length > 1 &&
     !confirm(
       '将 ' +
-        keys.length +
-        ' 个对象的标签设为「' +
+        (keys.length === 1 ? keys[0] : keys.length + ' 个对象') +
+        ' 的平台标签设为「' +
         (id === 'auto' ? '按前缀识别' : tagName(id)) +
         '」？',
     )
@@ -716,7 +745,7 @@ function setPanelMode(mode: PanelMode) {
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.5.1</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.6.0</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
@@ -753,8 +782,8 @@ function setPanelMode(mode: PanelMode) {
           >
         </div>
         <div v-if="error && !dialog" class="notice">{{ error }}</div>
-        <div v-if="!d.partChecks" class="notice">
-          当前服务版本较旧，图号检查事项暂不可用。请先保存方案，重启本地服务后刷新页面。
+        <div v-if="!d.resourceEditing" class="notice">
+          当前服务版本较旧。请先保存方案，重启本地服务后刷新页面，再修改资源或导入清单。
         </div>
         <template v-if="page === 0">
           <div v-if="!base" class="card empty">
@@ -770,7 +799,7 @@ function setPanelMode(mode: PanelMode) {
               <button class="targetTag" @click="editTarget" title="切换方案目标平台">
                 <Tag />目标平台 · {{ tagName(targetTag) }}<ChevronDown />
               </button>
-              <span class="version">{{ base.version }} · {{ base.frozen }}</span
+              <span class="version">版本 {{ versionText(base.version) }}</span
               ><span class="tag amber" v-if="archived">基准已变化</span><span class="fill"></span>
               <span
                 >方案总成 <b>{{ items.length }}</b></span
@@ -1076,7 +1105,9 @@ function setPanelMode(mode: PanelMode) {
                     : (a = ($event.target as HTMLSelectElement).value)
                 "
               >
-                <option v-for="r in d.boms" :value="r.id">{{ r.id }} · {{ r.version }}</option>
+                <option v-for="r in d.boms" :value="r.id">
+                  {{ r.id }} · {{ versionText(r.version) }}
+                </option>
               </select>
               <label class="checkbox"><input type="checkbox" v-model="only" />仅看不同</label></template
             >
@@ -1131,7 +1162,6 @@ function setPanelMode(mode: PanelMode) {
                   <th>整机唯一编码</th>
                   <th>所属平台</th>
                   <th>当前版本</th>
-                  <th>冻结日期</th>
                   <th>总成行数</th>
                   <th>操作</th>
                 </tr>
@@ -1152,8 +1182,16 @@ function setPanelMode(mode: PanelMode) {
                       <Tag />{{ tagName(vehicleTag(v.id)) }}
                     </button>
                   </td>
-                  <td>{{ v.version }}</td>
-                  <td>{{ v.frozen }}</td>
+                  <td>
+                    <span
+                      :class="[
+                        'tag',
+                        v.version === 'A' ? 'green' : currentVersion(v.version) ? 'blue' : 'amber',
+                      ]"
+                      :title="currentVersion(v.version) ? '' : '旧版本尚未核实，请点击修改选择当前版本'"
+                      >{{ versionText(v.version) }}</span
+                    >
+                  </td>
                   <td>{{ v.items.length }}</td>
                   <td>
                     <button class="link" @click.stop="load(v)">创建方案</button>　<button
@@ -1161,6 +1199,13 @@ function setPanelMode(mode: PanelMode) {
                       @click.stop="inspect(v)"
                     >
                       明细及历史
+                    </button>
+                    <button
+                      class="resource-edit"
+                      :disabled="!d.resourceEditing"
+                      @click.stop="openResource(v)"
+                    >
+                      <Pencil />修改
                     </button>
                   </td>
                 </tr>
@@ -1184,6 +1229,7 @@ function setPanelMode(mode: PanelMode) {
                   <th>模块</th>
                   <th>设计检查事项</th>
                   <th>应用配置</th>
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -1212,6 +1258,15 @@ function setPanelMode(mode: PanelMode) {
                   </td>
                   <td>
                     <button class="link">{{ idx.byId.get(id)?.length }} 个配置 <ChevronRight /></button>
+                  </td>
+                  <td>
+                    <button
+                      class="resource-edit"
+                      :disabled="!d.resourceEditing"
+                      @click.stop="openResource(id)"
+                    >
+                      <Pencil />修改
+                    </button>
                   </td>
                 </tr>
               </tbody>
@@ -1288,10 +1343,12 @@ function setPanelMode(mode: PanelMode) {
                 v-model="importTag"
                 :create="inlineCreate"
               />
-              <div class="line">
-                <label>冻结版本<input v-model.trim="form.version" placeholder="V1" /></label
-                ><label>冻结日期<input type="date" v-model="form.frozen" /></label>
-              </div>
+              <label
+                >当前版本<select v-model="form.version">
+                  <option disabled value="">请选择</option>
+                  <option v-for="v in versions" :key="v">{{ v }}</option>
+                </select></label
+              >
               <label
                 >总成号列<textarea
                   rows="10"
@@ -1306,7 +1363,7 @@ function setPanelMode(mode: PanelMode) {
                   busy ||
                   !form.id ||
                   !form.version ||
-                  !form.frozen ||
+                  !d.resourceEditing ||
                   !rows.length ||
                   rows.length > 500 ||
                   rows.some((r) => r.invalid)
@@ -1320,7 +1377,7 @@ function setPanelMode(mode: PanelMode) {
                 <h2>{{ review ? '差异确认' : '清单预览' }} · {{ rows.length }} 行</h2>
                 <span class="fill"></span
                 ><span class="tag amber" v-if="previous"
-                  >已有 {{ previous.version }} · {{ previous.frozen }}</span
+                  >已有 {{ versionText(previous.version) }} → {{ form.version || '请选择版本' }}</span
                 >
               </div>
               <div class="hint">
@@ -1372,6 +1429,15 @@ function setPanelMode(mode: PanelMode) {
         </div>
         <div class="body">
           <div class="notice" v-if="error">{{ error }}</div>
+          <ResourceEditor
+            v-if="(dialog === '修改整机' || dialog === '修改总成') && editing"
+            :resource="editing"
+            :state="d"
+            :platforms="platforms"
+            :busy="busy"
+            @cancel="pop()"
+            @save="saveResource"
+          />
           <template v-if="dialog === '图号设计检查事项'">
             <b>{{ label(part) }}</b> · <code>{{ part }}</code>
             <p class="muted">
@@ -1462,7 +1528,7 @@ function setPanelMode(mode: PanelMode) {
               <div v-for="r in referenceList.slice(0, 80)" class="entry">
                 <span class="labelTag">{{ tagName(vehicleTag(r.id)) }}</span>
                 <b>{{ r.id }} {{ example(r.id)?.title }}</b
-                >{{ r.version }} · {{ r.items.length }} 项<span class="fill"></span
+                >{{ versionText(r.version) }} · {{ r.items.length }} 项<span class="fill"></span
                 ><button @click="load(r)">以此创建</button>
               </div>
               <small>显示前 80 条，输入完整编号可定位更多配置。</small></template
@@ -1627,7 +1693,7 @@ function setPanelMode(mode: PanelMode) {
           >
           <template v-if="dialog === '整机明细' && detail">
             <div class="line">
-              <b>{{ detail.id }}</b>{{ detail.version }} · {{ detail.frozen
+              <b>{{ detail.id }}</b>版本 {{ versionText(detail.version)
               }}<button class="labelTag" @click="beginBind('vehicle', [detail.id])">
                 <Tag />{{ tagName(vehicleTag(detail.id)) }}</button
               ><span class="fill"></span><button class="primary" @click="load(detail)">创建方案</button>
@@ -1635,8 +1701,8 @@ function setPanelMode(mode: PanelMode) {
             <details v-if="history.length">
               <summary>历史快照 · {{ history.length }}</summary>
               <div v-for="(h, i) in history" class="delta">
-                {{ h.bom.version }} · {{ h.bom.frozen
-                }}<small v-for="ch in diff(h.bom.items, (i ? history[i - 1].bom : detail).items)"
+                {{ h.bom.id }} · {{ h.bom.version || '—' }} · {{ h.stamp }} UTC
+                <small v-for="ch in diff(h.bom.items, (i ? history[i - 1].bom : detail).items)"
                   >{{ ch.kind }} {{ ch.from.join('、') }} → {{ ch.to.join('、') }}</small
                 >
               </div>
@@ -1781,7 +1847,8 @@ function setPanelMode(mode: PanelMode) {
             </p>
             <h3>4　维护资源</h3>
             <p>
-              粘贴完整单列总成清单，填写整机编码、版本和日期。再次导入同号整机会先显示差异。只有最新导入的在产配置参与统计。
+              粘贴完整单列清单，填写整机编码并选择 S、S转A 或
+              A。点击资源库中的「修改」可预览差异并确认保存。总成改号会同步更正所有在产引用，只换一台请修改该整机的清单。
             </p></template
           >
         </div>

@@ -7,7 +7,7 @@ import { Store } from '../server/store.ts'
 import { indexBoms } from '../server/domain.ts'
 import { platformIndex, prefixOf } from '../server/platforms.ts'
 const ids = ['WX3X311010000K', 'WX4B311020000K', 'AA99311010000K', 'OLD-1']
-const bom = { id: 'M001', items: ids, version: '1', frozen: '2026-11-01' }
+const bom = { id: 'M001', items: ids, version: 'S' }
 function fixture() {
   const db = new Store(':memory:', false)
   assert.equal(db.state().platforms.length, 0)
@@ -63,7 +63,7 @@ test('updates and retirement keep assignment and exclude inactive evidence; fail
   const { db, write, read, a, b } = fixture()
   write('import', { ...bom, platformId: b })
   write('import', { ...bom, id: 'M2', platformId: a })
-  write('import', { ...bom, items: [...ids, ids[0]], version: '2' })
+  write('import', { ...bom, items: [...ids, ids[0]], version: 'A' })
   assert.equal(read().vehicle(bom.id), b)
   assert.equal(read().uses(ids[0], b), 1)
   assert.deepEqual(read().sortParts([ids[0], ids[2]], b), [ids[2], ids[0]])
