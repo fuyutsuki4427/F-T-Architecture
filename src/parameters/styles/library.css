@@ -1,0 +1,225 @@
+.model-scroll {
+  --system-width: clamp(80px, 6.4vw, 106px);
+  --section-width: clamp(72px, 5.6vw, 96px);
+  --metric-width: 220px;
+  --labels-width: calc(var(--system-width) + var(--section-width) + var(--metric-width));
+  --model-width: 192px;
+  scroll-padding-left: var(--labels-width);
+  scroll-padding-top: 90px;
+}
+.models {
+  --label-bg: #dfedf7;
+  --corner-bg: #c3dceb;
+  --header-bg: #edf5fb;
+  --grid-line: #bfd3e2;
+  --freeze-line: #a6bfd2;
+  table-layout: fixed;
+  min-width: calc(var(--labels-width) + var(--model-count) * var(--model-width));
+  text-align: center;
+}
+:host([data-theme='dark']) .models {
+  --label-bg: #1c3348;
+  --corner-bg: #26465f;
+  --header-bg: #192e42;
+  --grid-line: #324c63;
+  --freeze-line: #486781;
+}
+.models .system-col {
+  width: var(--system-width);
+}
+.models .section-col {
+  width: var(--section-width);
+}
+.models .metric-col {
+  width: var(--metric-width);
+}
+.models th,
+.models td {
+  padding: 9px 10px;
+  border: 0;
+  border-right: 1px solid var(--grid-line);
+  border-bottom: 1px solid var(--grid-line);
+  font-size: 13px;
+  color: var(--ink);
+  vertical-align: middle;
+}
+.models td {
+  height: 43px;
+  white-space: pre-line;
+  text-wrap: balance;
+  cursor: pointer;
+}
+.models td:hover {
+  box-shadow: inset 0 0 0 2px var(--green-border);
+}
+.models .pill {
+  white-space: normal;
+  display: inline-block;
+}
+
+/* Freeze both rows together so the second row follows the actual platform height. */
+.models thead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.models thead th {
+  position: static;
+  background: var(--header-bg);
+  padding-block: 6px;
+  cursor: pointer;
+}
+.models thead tr:first-child th {
+  border-top: 1px solid var(--grid-line);
+}
+.models thead tr:last-child th {
+  border-bottom: 2px solid var(--freeze-line);
+}
+.models tbody th,
+.models .axis {
+  position: sticky;
+  top: auto;
+  left: 0;
+  z-index: 1;
+  background: var(--label-bg);
+  padding: 0 4px;
+}
+.models .section {
+  left: var(--system-width);
+}
+.models .axis {
+  border-right: 2px solid var(--freeze-line);
+  cursor: default;
+}
+.models .axis[colspan='1'] {
+  left: calc(var(--system-width) + var(--section-width));
+}
+.models thead .axis {
+  background: var(--corner-bg);
+}
+.models .picked {
+  background: var(--surface-selected);
+}
+.models thead tr:first-child .picked {
+  box-shadow: inset 0 2px var(--green);
+}
+.models .select-page,
+.model-heading input {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.select-page {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.model-heading {
+  position: relative;
+  padding-inline: 20px;
+}
+.model-heading input {
+  left: 0;
+}
+.platform-name,
+.models .model-code {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.models .model-code {
+  min-height: 22px;
+  margin: auto;
+  font-weight: 650;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.models .bom-link {
+  font-size: 12px;
+  gap: 3px;
+  min-height: 20px;
+  font-weight: 500;
+  margin: auto;
+}
+.models .missing {
+  color: var(--muted);
+}
+.models .sort {
+  display: inline-flex;
+  vertical-align: middle;
+  min-height: 29px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  gap: 4px;
+  font-weight: 600;
+  white-space: normal;
+}
+.models .sort small {
+  color: var(--ink-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.models th svg {
+  width: 13px;
+  height: 13px;
+}
+.models .sort:not(.sorted) svg {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.models .sorted {
+  color: var(--green);
+}
+@media (max-width: 1150px) {
+  .model-scroll {
+    --metric-width: 174px;
+    --model-width: 166px;
+  }
+  .models td {
+    padding: 7px 8px;
+    height: 38px;
+  }
+  .models .sort {
+    padding: 2px;
+    gap: 2px;
+  }
+}
+@media (max-width: 660px) {
+  .model-scroll {
+    --system-width: 36px;
+    --section-width: 34px;
+    --metric-width: 125px;
+    --model-width: 155px;
+  }
+  .models .sort,
+  .models tbody th {
+    font-size: 12px;
+  }
+  .models .select-page {
+    font-size: 0;
+  }
+  .query-view .pager .muted {
+    display: none;
+  }
+  .query-view .pagehead,
+  .query-view .tools,
+  .query-view .tray {
+    gap: 6px;
+  }
+  .query-view .tools,
+  .query-view .result-links,
+  .query-view .pager,
+  .query-view .tray {
+    padding: 6px 10px;
+  }
+  .query-view .result-links {
+    gap: 2px 8px;
+  }
+}

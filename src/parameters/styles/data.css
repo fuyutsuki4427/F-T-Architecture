@@ -23,27 +23,6 @@ th {
   border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
-.models th,
-.models td {
-  white-space: nowrap;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.models th {
-  cursor: pointer;
-  padding: 9px 10px;
-}
-.models td {
-  padding: 10px 10px;
-}
-.models th svg {
-  width: 13px;
-  height: 13px;
-  vertical-align: -2px;
-  color: var(--muted);
-}
-.models tr,
 .hit .tools {
   cursor: pointer;
 }
@@ -54,44 +33,19 @@ tbody tr {
 tbody tr:hover {
   background: var(--surface-hover);
 }
-tbody tr.picked {
-  background: var(--surface-selected);
-}
-.check,
-.pin,
 .compare tr > *:first-child,
 .grid tr > *:first-child {
   position: sticky;
   left: 0;
   z-index: 1;
 }
-td.check,
-td.pin,
 .compare td:first-child,
 .grid td:first-child {
   background: inherit;
 }
-.models .check {
-  width: 40px;
-  min-width: 40px;
-  padding: 0 0 0 14px;
-}
-.pin {
-  left: 40px;
-  min-width: 132px;
-}
-th.check,
-th.pin,
 .compare th:first-child,
 .grid th:first-child {
   z-index: 3;
-}
-.num {
-  text-align: right;
-}
-.chev {
-  color: var(--muted);
-  width: 35px;
 }
 .meter {
   justify-content: flex-end;

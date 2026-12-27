@@ -5,13 +5,10 @@ import {
   Plus,
   FileInput,
   Download,
-  Columns3,
+  Rows3,
   Search,
   X,
   SlidersHorizontal,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   ChevronRight,
   ChevronLeft,
   Database,
@@ -24,7 +21,6 @@ import {
 import {
   db,
   results,
-  visible,
   current,
   applied,
   q,
@@ -40,14 +36,9 @@ import {
   selected,
   page,
   open,
-  inspect,
   edit,
   startExport,
   resetFilters,
-  sortKey,
-  ascending,
-  matchingKeys,
-  toggle,
   newRule,
   askDelete,
   refresh,
@@ -56,30 +47,16 @@ import {
   toast,
 } from './state'
 import Rules from './Rules.vue'
+import LibraryTable from './LibraryTable.vue'
 const linked = computed(() =>
   results.value.map((m) => m.data.name).filter((name) => bomIds.value.has(name)),
 )
 const maintain = ref(false)
-const per = ref(50),
-  cols = computed(() => matchingKeys(visible.value))
+const per = ref(50)
 const pages = computed(() => Math.max(1, Math.ceil(results.value.length / per.value)))
 const slice = computed(() =>
   results.value.slice((current.value - 1) * per.value, current.value * per.value),
 )
-const checked = computed(() => new Set(chosen.value))
-const all = computed(() => !!slice.value.length && slice.value.every((r) => checked.value.has(r.id)))
-const maxPower = computed(() => Math.max(1, ...db.value.map((r) => Number(r.data.power || 0))))
-function selectPage() {
-  const ids = slice.value.map((r) => r.id)
-  chosen.value = all.value
-    ? chosen.value.filter((i) => !ids.includes(i))
-    : [...new Set([...chosen.value, ...ids])]
-}
-function sort(k: string) {
-  ascending.value = sortKey.value === k ? !ascending.value : true
-  sortKey.value = k
-  current.value = 1
-}
 function conditions() {
   showFilters.value = !showFilters.value
   if (showFilters.value && !filters.value.length) filters.value.push(newRule())
@@ -103,7 +80,7 @@ function conditions() {
       <RefreshCw />
     </button>
     <div class="grow" />
-    <button v-if="db.length" @click="open('columns')"><Columns3 />显示列</button>
+    <button v-if="db.length" @click="open('columns')"><Rows3 />显示参数</button>
     <button v-if="db.length" :disabled="searchBusy || !results.length" @click="startExport('filtered')">
       <Download />导出查询结果
     </button>
@@ -191,87 +168,15 @@ function conditions() {
         ><button @click="showFilters = false">收起</button></Rules
       >
       <div class="error" v-if="filterError">{{ filterError }}</div>
-      <div class="scroll grow">
-        <table class="models">
-          <thead>
-            <tr>
-              <th class="check">
-                <input type="checkbox" title="全选本页" :checked="all" @change="selectPage" />
-              </th>
-              <th
-                v-for="f in cols"
-                :class="{ pin: f.key === 'name', num: f.kind === 'number' }"
-                @click="sort(f.key)"
-              >
-                {{ f.key === 'cab' ? '驾驶室 / 安全架' : f.label }} <small>{{ f.unit }}</small>
-                <component :is="sortKey === f.key ? (ascending ? ArrowUp : ArrowDown) : ArrowUpDown" />
-              </th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="m in slice"
-              :class="{ picked: checked.has(m.id) }"
-              :key="m.id"
-              @click="inspect(m)"
-            >
-              <td class="check" @click.stop="toggle(m.id)">
-                <input
-                  type="checkbox"
-                  :checked="checked.has(m.id)"
-                  :aria-label="'选择 ' + m.data.name"
-                  @click.stop="toggle(m.id)"
-                />
-              </td>
-              <td
-                v-for="f in cols"
-                :class="{ pin: f.key === 'name', num: f.kind === 'number' }"
-                :title="m.data[f.key]"
-              >
-                <span class="dash" v-if="!m.data[f.key]">—</span>
-                <template v-else-if="f.key === 'name'">
-                  <button class="model-code" @click.stop="inspect(m)">{{ m.data.name }}</button>
-                  <button
-                    class="link bom-link"
-                    v-if="bomIds.has(m.data.name)"
-                    @click.stop="navigate(m.data.name, 'bom')"
-                    :aria-label="'查看清单 ' + m.data.name"
-                  >
-                    清单 · {{ bomIds.get(m.data.name)?.version || '待核实' }} ·
-                    {{ bomIds.get(m.data.name)?.items.length }} 行<ChevronRight />
-                  </button>
-                  <button
-                    class="link bom-link missing"
-                    v-else
-                    @click.stop="navigate(m.data.name, 'import')"
-                    :aria-label="'补录清单 ' + m.data.name"
-                  >
-                    补录清单<Plus />
-                  </button>
-                </template>
-                <span class="meter" v-else-if="f.key === 'power'"
-                  ><i><em :style="{ width: (100 * Number(m.data.power)) / maxPower + '%' }" /></i
-                  >{{ m.data.power }}</span
-                >
-                <span
-                  v-else-if="f.key === 'cab'"
-                  :class="['pill', m.data.cab.includes('安全架') ? 'amber' : '']"
-                  >{{ m.data.cab }}</span
-                >
-                <template v-else>{{ m.data[f.key] }}</template>
-              </td>
-              <td class="chev"><ChevronRight /></td>
-            </tr>
-          </tbody>
-        </table>
-        <div class="empty" v-if="!slice.length && !searchBusy">
+      <LibraryTable v-if="slice.length" :machines="slice" />
+      <div v-else class="scroll grow">
+        <div class="empty" v-if="!searchBusy">
           <Search />{{ filterError ? '请完善筛选条件' : '没有匹配的机型'
           }}<button @click="resetFilters">清除搜索和筛选</button>
         </div>
       </div>
       <div class="row pager">
-        <span class="muted">点击机型查看参数，点击清单查看总成明细 · — 表示未填写</span>
+        <span class="muted">点击参数名排序，点击机型查看详情 · — 表示未填写</span>
         <div class="grow" />
         <select v-model="per" @change="current = 1">
           <option v-for="n in [25, 50, 100, 200]" :value="n">{{ n }} 条 / 页</option>

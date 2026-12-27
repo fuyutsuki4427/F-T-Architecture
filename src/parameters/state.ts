@@ -1,6 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { invoke, boms } from './bridge'
 import { linkMatches, vehicleIndex, type LinkFilter } from '../vehicleQuery.ts'
+import { sourceKey, tireValues } from './libraryRows'
 import fields from './fields.json'
 export { fields }
 export type Field = (typeof fields)[number]
@@ -60,18 +61,12 @@ export const rules = ref<Rule[]>([]),
   scored = ref(false),
   filterError = ref(''),
   scoreError = ref('')
-export const visible = ref<string[]>(
-  JSON.parse(localStorage.getItem('columns') || 'null') ?? [
-    'name',
-    'platform',
-    'power',
-    'brand',
-    'drive',
-    'base',
-    'mass',
-    'flow',
-    'cab',
-  ],
+export const fixedKeys = ['platform', 'name']
+const savedKeys = JSON.parse(localStorage.getItem('columns') || 'null')
+export const visible = ref(
+  Array.isArray(savedKeys)
+    ? allKeys.filter((key) => fixedKeys.includes(key) || savedKeys.includes(key))
+    : [...allKeys],
 )
 export const compareKeys = ref([...allKeys]),
   diffOnly = ref(false),
@@ -152,7 +147,17 @@ export async function refresh(switchTo = demo.value) {
   ranked.value = []
   scoreError.value = ''
 }
-watch(visible, (v) => localStorage.setItem('columns', JSON.stringify(v)), { deep: true })
+watch(
+  visible,
+  (keys) => {
+    if (sortKey.value && !keys.includes(sourceKey(sortKey.value))) {
+      sortKey.value = ''
+      current.value = 1
+    }
+    localStorage.setItem('columns', JSON.stringify(keys))
+  },
+  { deep: true },
+)
 export const applied = computed(() =>
   filters.value.filter((r) => r.op === 'known' || r.op === 'missing' || r.a.trim() || r.b.trim()),
 )
@@ -233,12 +238,17 @@ export const results = computed(() => {
   const key = sortKey.value
   if (key) {
     const collator = new Intl.Collator('zh-CN', { numeric: true })
+    const source = sourceKey(key)
+    const text = field(source).kind === 'text'
+    const values = new Map(
+      rows.map(({ id, data }) => [id, source === 'tires' ? tireValues(data.tires)[key] : data[key]]),
+    )
     rows.sort((a, b) => {
-      const x = a.data[key],
-        y = b.data[key]
+      const x = values.get(a.id),
+        y = values.get(b.id)
       if (!x || !y) return Number(!x) - Number(!y)
       return (
-        (field(key).kind === 'text' ? collator.compare(x, y) : parseFloat(x) - parseFloat(y)) *
+        (text ? collator.compare(x, y) : parseFloat(x) - parseFloat(y)) *
         (ascending.value ? 1 : -1)
       )
     })

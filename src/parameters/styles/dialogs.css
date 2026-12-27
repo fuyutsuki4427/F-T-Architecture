@@ -238,14 +238,6 @@ dialog.export {
   nav button {
     padding: 0 10px;
   }
-  .models td,
-  .models th {
-    padding: 9px 8px;
-    font-size: 12.5px;
-  }
-  .meter i {
-    display: none;
-  }
   .rule {
     gap: 7px;
   }
@@ -268,9 +260,6 @@ dialog.export {
   .actions,
   .tray {
     padding: 10px 15px;
-  }
-  .models td {
-    padding-block: 8px;
   }
   .welcome-copy {
     padding: 4%;
@@ -335,33 +324,6 @@ nav,
   padding: 8px 24px;
   background: var(--tint);
 }
-.models .model-code {
-  display: block;
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  font-weight: 600;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  min-height: 20px;
-}
-.models .bom-link {
-  font-size: 12px;
-  gap: 3px;
-  min-height: 20px;
-  font-weight: 500;
-}
-.models .bom-link svg {
-  width: 13px;
-  height: 13px;
-}
-.models .missing {
-  color: var(--muted);
-}
-.models td.pin {
-  padding-block: 7px;
-}
 .tray {
   flex-wrap: wrap;
 }
@@ -369,7 +331,7 @@ nav,
   #app {
     overflow: auto;
   }
-  .param-main {
+  .param-main:not(.query-view) {
     min-width: 825px;
   }
 }

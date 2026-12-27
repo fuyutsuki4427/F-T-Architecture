@@ -53,6 +53,7 @@ import {
   pendingDelete,
   slug,
   visible,
+  fixedKeys,
   compareKeys,
   platforms,
   scope,
@@ -80,7 +81,7 @@ const nav = [
 const heading: Record<string, string> = {
   batch: '批量录入',
   increment: '增量导入',
-  columns: '自定义显示列',
+  columns: '自定义显示参数',
   params: '关注参数',
   export: '导出 Excel',
   delete: '删除机型',
@@ -255,7 +256,7 @@ function applyColumns() {
   <div v-if="problem && !modal" class="error">
     {{ problem }} <button @click="guard(() => refresh())">重新加载</button>
   </div>
-  <div v-if="ready" class="param-main">
+  <div v-if="ready" class="param-main" :class="{ 'query-view': page === 0 }">
     <Library v-if="page === 0" /><Compare v-else-if="page === 1" /><Ranking
       v-else-if="page === 2"
     /><Charts v-else />
@@ -378,7 +379,9 @@ function applyColumns() {
         </footer>
       </template>
       <template v-else-if="modal === 'columns' || modal === 'params'">
-        <div class="scroll content"><Fields v-model="columns" /></div>
+        <div class="scroll content">
+          <Fields v-model="columns" :fixed="modal === 'columns' ? fixedKeys : undefined" />
+        </div>
         <footer class="actions row">
           <button @click="close">取消</button
           ><button class="primary" @click="applyColumns">应用</button>
