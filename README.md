@@ -35,7 +35,7 @@ Windows x64，Node.js 24.14.1，Vue 3，TypeScript，内置 SQLite。开发机�
   - `server/engineering.ts`、`server/actions.ts`、`server/platforms.ts`、`server/fixtures.ts`、`server/migrate.ts`：接口档案、更改影响追溯、关联发现、通用化分析、平台归属计算、模拟数据生成与 TracBase 数据迁移。
 - **离线参数计算与 Excel 组件（`calculator/`）**：Rust 实现的参数清洗、加权选型排序与 Excel 读写工具（构建为 `ta-calculator`）。
 - **前端界面（`src/`）**：
-  - `src/App.vue`、`src/workbench/`（`api.ts`、`useWorkbench.ts`、`usePlatformState.ts`）：应用主壳与统一状态组合式模块。
+  - `src/App.vue`、`src/workbench/`（`api.ts`、`theme.ts`、`useWorkbench.ts`、`usePlatformState.ts`）：应用主壳、浅色/深色/跟随系统主题管理与统一状态组合式模块。
   - `src/components/`（`WorkbenchView.vue`、`LibraryViews.vue`、`PlatformsView.vue`、`ImportView.vue`、`SwapDialogs.vue`、`DetailDialogs.vue`）：方案工作台、整机/总成资源库、对比与规则、平台管理、清单导入及通用弹窗视图。
   - `src/Engineering.vue` 及子视图（`Ports.vue`、`Analysis.vue`、`Discovery.vue`、`Commonality.vue`、`Cases.vue`、`InterfaceCompare.vue`）：工程工作台五大分析模块与接口对比组件。
   - `src/Machine.vue`、`src/MachineFlat.vue`、`src/studio.ts`、`src/assemblies.ts`、`src/bonnet.ts`：三维交互视图、二维回退图与按需加载的 Three.js 场景引擎。

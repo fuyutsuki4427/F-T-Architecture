@@ -4,6 +4,7 @@ import style from './parameters/style.css?inline'
 import Panel from './parameters/App.vue'
 import { updated, navigate, boms, showResources } from './parameters/bridge'
 import { db, inspect, demo, open, page, resetFilters, queryIds } from './parameters/state'
+import { resolvedTheme } from './workbench/theme.ts'
 import type { State } from '../server/domain.ts'
 const props = defineProps<{ state: State; vehicle: string; ids?: string[] }>()
 const emit = defineEmits<{
@@ -54,7 +55,7 @@ watch(
 watch(updated, () => emit('sync'))
 </script>
 <template>
-  <div ref="host"></div>
+  <div ref="host" :data-theme="resolvedTheme"></div>
   <Teleport v-if="root" :to="root"
     ><Panel
       :vehicle="vehicle"

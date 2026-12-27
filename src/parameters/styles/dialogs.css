@@ -1,8 +1,9 @@
 dialog {
-  border: none;
+  border: 1px solid var(--line);
   border-radius: 14px;
-  color: inherit;
-  box-shadow: 0 22px 100px #092b253d;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-dialog);
   padding: 0;
   width: min(590px, 95vw);
   max-height: 90vh;
@@ -12,7 +13,7 @@ dialog[open] {
   flex-direction: column;
 }
 dialog::backdrop {
-  background: #112c2963;
+  background: var(--scrim);
 }
 dialog.edit,
 dialog.params,
@@ -50,7 +51,7 @@ dialog.export {
   border-bottom: none;
 }
 .hint {
-  background: #f4f8f6;
+  background: var(--surface-subtle);
   padding: 10px 22px;
 }
 .content {
@@ -67,7 +68,7 @@ dialog.export {
 }
 .form label {
   font-size: 13px;
-  color: #546861;
+  color: var(--ink-2);
 }
 .form input,
 .form textarea {
@@ -79,7 +80,7 @@ dialog.export {
 }
 .platform-editor {
   font-size: 13px;
-  color: #546861;
+  color: var(--ink-2);
   min-width: 0;
 }
 .platform-editor .row {
@@ -98,7 +99,7 @@ dialog.export {
   max-width: 300px;
   font-size: 12px;
   padding: 5px 10px;
-  color: #506962;
+  color: var(--ink-2);
   white-space: normal;
 }
 .plan b {
@@ -110,8 +111,8 @@ dialog.export {
 .datum {
   justify-content: space-between;
   padding: 10px 0;
-  border-bottom: 1px solid #edf1ef;
-  color: #637570;
+  border-bottom: 1px solid var(--line-subtle);
+  color: var(--muted);
 }
 .datum b {
   font-weight: 500;
@@ -122,11 +123,12 @@ dialog.export {
   text-align: right;
 }
 .datum .dash {
-  color: #9caba6;
+  color: var(--muted);
+  opacity: 0.7;
 }
 .error {
-  background: #fff0ea;
-  color: #a3381c;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
   padding: 10px 20px;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -303,7 +305,7 @@ nav,
 .library .search {
   flex: 1 1 280px;
   min-width: 220px;
-  background: white;
+  background: var(--surface);
   border-color: var(--border-strong);
 }
 .library .tools select {
@@ -355,7 +357,7 @@ nav,
   height: 13px;
 }
 .models .missing {
-  color: #60778a;
+  color: var(--muted);
 }
 .models td.pin {
   padding-block: 7px;

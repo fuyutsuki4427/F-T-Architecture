@@ -4,7 +4,7 @@ aside {
   width: 212px;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #112332 0%, #132839 100%);
+  background: var(--sidebar-bg);
   color: #b8cad6;
   padding: 0 12px;
   z-index: 4;
@@ -169,7 +169,7 @@ header {
   top: 0;
   z-index: 3;
   height: 52px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--header-bg);
   backdrop-filter: blur(8px);
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
@@ -182,7 +182,7 @@ header strong {
 }
 header .sub {
   color: var(--ink-2);
-  margin-left: 6px;
+  margin-left: 4px;
   padding: 5px 9px;
   border-radius: var(--r-sm);
 }
@@ -190,12 +190,44 @@ header .sub:hover:not(:disabled) {
   background: var(--surface-muted);
   color: var(--green);
 }
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 2px;
+  gap: 2px;
+  margin-left: 4px;
+}
+.theme-switch button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-radius: 5px;
+  min-width: 26px;
+  min-height: 26px;
+}
+.theme-switch button svg {
+  width: 14px;
+  height: 14px;
+}
+.theme-switch button:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--seg-hover);
+  color: var(--ink);
+}
+.theme-switch button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--green);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
 .demo {
   font-size: 12px;
   font-weight: 500;
   background: var(--amber-bg);
   color: var(--amber-ink);
-  border: 1px solid #f2dca8;
+  border: 1px solid var(--amber-border);
   padding: 3px 10px;
   border-radius: 99px;
   gap: 6px;
@@ -244,7 +276,7 @@ header .sub:hover:not(:disabled) {
 }
 .stat-chip.has-changes {
   background: var(--amber-bg);
-  border-color: #f2dca8;
+  border-color: var(--amber-border);
   color: var(--amber-ink);
 }
 .stat-chip.has-changes b {

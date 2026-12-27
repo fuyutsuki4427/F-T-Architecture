@@ -49,14 +49,14 @@
   background: transparent;
 }
 .panel-modes button:hover:not(:disabled):not([aria-pressed='true']) {
-  background: rgba(255, 255, 255, 0.65);
+  background: var(--seg-hover);
   color: var(--ink);
 }
 .panel-modes button[aria-pressed='true'] {
   background: var(--surface);
   color: var(--green);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(22, 43, 61, 0.12);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 .panel-hidden .machine-title {
   border-bottom: 0;
@@ -111,8 +111,8 @@
   position: relative;
   text-align: center;
   padding: 9px 5px 13px;
-  background-color: #fafcfd;
-  background-image: radial-gradient(#dae4ea 1px, transparent 1px);
+  background-color: var(--surface-subtle);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
   background-size: 15px 15px;
 }
 .blueprint svg {
@@ -126,7 +126,7 @@
   position: absolute;
   right: 12px;
   bottom: 5px;
-  color: #8498a7;
+  color: var(--muted);
 }
 .tools {
   padding: 12px 18px;
@@ -192,7 +192,7 @@ table {
 th,
 td {
   padding: 10px 16px;
-  border-bottom: 1px solid #ecf1f5;
+  border-bottom: 1px solid var(--border-subtle);
 }
 th {
   position: sticky;
@@ -211,10 +211,10 @@ tbody tr {
   transition: background-color 0.1s ease;
 }
 tbody tr:hover {
-  background: #f3faf7;
+  background: var(--surface-hover);
 }
 tbody tr.sel {
-  background: #e9f7f3;
+  background: var(--surface-selected);
 }
 tbody tr:focus-visible {
   outline: 2px solid var(--green);
@@ -224,7 +224,7 @@ tr.sel td:first-child {
   box-shadow: inset 3px 0 0 var(--green);
 }
 td.mono {
-  color: #27445a;
+  color: var(--mono-ink);
   overflow-wrap: anywhere;
 }
 .list td.mono {
@@ -245,8 +245,8 @@ td.mono {
   color: var(--amber-ink);
 }
 .green {
-  background: #dcf4ea;
-  color: #056b58;
+  background: var(--green-tag-bg);
+  color: var(--green-tag-ink);
 }
 .blue {
   background: var(--blue-bg);
@@ -296,9 +296,9 @@ em {
   color: var(--green);
 }
 .selected {
-  background: linear-gradient(180deg, #f2faf7 0%, #ebf6f2 100%);
+  background: linear-gradient(180deg, var(--surface-accent-top) 0%, var(--surface-accent-bottom) 100%);
   margin: 14px 16px;
-  border: 1px solid #cde8df;
+  border: 1px solid var(--surface-accent-border);
   border-radius: 10px;
   padding: 14px;
 }
@@ -311,7 +311,7 @@ em {
   margin-top: 9px;
 }
 .badge {
-  background: var(--green);
+  background: var(--green-btn);
   color: #ffffff;
   font: 700 12.5px Consolas, monospace;
   border-radius: 5px;
@@ -327,7 +327,7 @@ em {
   gap: 8px 14px;
   margin-top: 11px;
   padding-top: 10px;
-  border-top: 1px dashed #c2e2d7;
+  border-top: 1px dashed var(--surface-accent-border);
 }
 .focus-actions .link {
   font-size: 12.5px;
@@ -364,8 +364,8 @@ em {
   margin-left: 21px;
 }
 .swap-rules {
-  background: #f2f7fb;
-  color: #335673;
+  background: var(--info-bg);
+  color: var(--info-ink);
   margin-top: 10px;
   padding: 0 12px;
   border-radius: 7px;
@@ -393,10 +393,11 @@ em {
   width: 100%;
   border: 0;
   border-radius: 0;
-  border-top: 1px solid #eaf0f3;
+  border-top: 1px solid var(--border-subtle);
   white-space: normal;
   padding: 12px 18px;
   font-weight: 400;
+  background: transparent;
 }
 .edge .line {
   gap: 7px;
@@ -414,7 +415,7 @@ em {
 }
 .edge .lucide {
   width: 13px;
-  color: #698396;
+  color: var(--muted);
 }
 .edges {
   max-height: 650px;
@@ -422,8 +423,9 @@ em {
 }
 .hint {
   margin: 12px 16px 16px;
-  color: #62798a;
-  background: #f3f7fa;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
   padding: 12px;
   align-items: flex-start;
   font-size: 12px;

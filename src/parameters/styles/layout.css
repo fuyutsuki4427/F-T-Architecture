@@ -1,5 +1,5 @@
 .subnav {
-  background: white;
+  background: var(--surface);
   min-height: 48px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -18,7 +18,7 @@
   border-radius: 6px;
 }
 .help-btn:hover:not(:disabled) {
-  background: #edf2f6;
+  background: var(--surface-muted);
   color: var(--green);
 }
 .help-btn svg {
@@ -30,7 +30,7 @@
     700 23px 'Segoe UI',
     sans-serif;
   letter-spacing: -0.9px;
-  color: #162b3d;
+  color: var(--ink);
   margin-right: 32px;
 }
 .logo img {
@@ -72,11 +72,11 @@ nav span,
 .count,
 .pill {
   border-radius: 5px;
-  color: #536965;
+  color: var(--ink-2);
   font-size: 12px;
   padding: 4px 8px;
   font-weight: 500;
-  background: #e6edeb;
+  background: var(--surface-muted);
   white-space: nowrap;
 }
 nav span,
@@ -86,7 +86,7 @@ nav span,
 }
 .librarySwitch {
   border: 0;
-  background: #f2f6f5;
+  background: var(--surface-muted);
   font-size: 13px;
 }
 .librarySwitch svg:first-child {
@@ -105,8 +105,8 @@ nav span,
   line-height: 1.7;
 }
 .demo {
-  background: #fff5dc;
-  color: #875b17;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -117,8 +117,8 @@ nav span,
 }
 .sample,
 .amber {
-  color: #986018;
-  background: #fcf1dd;
+  color: var(--amber-ink);
+  background: var(--amber-bg);
 }
 .param-main {
   display: flex;
@@ -138,7 +138,7 @@ nav span,
 .panel,
 .tray,
 .try {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow-card);
@@ -154,7 +154,7 @@ nav span,
   min-height: 330px;
   flex: 1;
   max-height: 550px;
-  background: linear-gradient(105deg, #fff 20%, #f1f9f5 70%, #e0f1ea);
+  background: linear-gradient(105deg, var(--surface) 20%, var(--surface-subtle) 70%, var(--tint));
   position: relative;
 }
 .welcome-copy {
@@ -198,7 +198,7 @@ h2 {
   font-size: 13px;
 }
 .well {
-  background: #e5f3ed;
+  background: var(--tint);
   color: var(--green);
   border-radius: 9px;
   display: grid;
@@ -225,8 +225,8 @@ h2 {
   max-width: 240px;
 }
 .search {
-  border: 1px solid #d5dfdc;
-  background: #fafcfb;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
   border-radius: 7px;
   height: 37px;
   padding: 0 10px;
@@ -247,7 +247,8 @@ kbd {
   border: 1px solid var(--line);
   padding: 1px 5px;
   border-radius: 4px;
-  background: white;
+  background: var(--surface);
+  color: var(--muted);
 }
 .tray {
   flex: none;
@@ -260,7 +261,7 @@ kbd {
 }
 .rulebox {
   padding: 12px 20px;
-  background: #f6faf8;
+  background: var(--surface-subtle);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -288,8 +289,8 @@ kbd {
 }
 .seq {
   font-size: 12px;
-  color: #67817a;
-  background: #e4eeea;
+  color: var(--ink-2);
+  background: var(--surface-muted);
   display: grid;
   place-items: center;
   border-radius: 6px;

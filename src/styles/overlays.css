@@ -2,7 +2,7 @@
 .shade {
   position: fixed;
   inset: 0;
-  background: rgba(12, 31, 48, 0.44);
+  background: var(--scrim);
   backdrop-filter: blur(2px);
   z-index: 8;
   display: grid;
@@ -219,13 +219,13 @@ summary {
 .bundle {
   width: calc(100% - 32px);
   margin: 0 16px 12px;
-  background: #f7fafa;
-  border-color: #dbeae8;
-  color: #14685e;
+  background: var(--surface-subtle);
+  border-color: var(--surface-accent-border);
+  color: var(--green);
 }
 .side summary {
   font-size: 12px;
-  color: #436377;
+  color: var(--ink-2);
   border-bottom: 1px solid var(--border);
 }
 .labelTag,
@@ -235,9 +235,9 @@ summary {
   gap: 6px;
   padding: 5px 9px;
   border-radius: 6px;
-  background: #edf8f4;
-  color: #126b5a;
-  border: 1px solid #cbe6de;
+  background: var(--green-soft);
+  color: var(--green);
+  border: 1px solid var(--green-border);
   font-size: 12px;
   font-weight: 600;
   max-width: 195px;
@@ -261,7 +261,7 @@ summary {
 .sourcebar {
   font-size: 12px;
   margin: -3px 16px 13px;
-  color: #496479;
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .sourcebar .link {
@@ -289,11 +289,11 @@ summary {
   overflow-wrap: anywhere;
 }
 .origin.cross {
-  color: #336eaa;
+  color: var(--blue-ink);
 }
 .tag.grey {
-  background: #eef1f4;
-  color: #546775;
+  background: var(--grey-bg);
+  color: var(--grey-ink);
 }
 .choiceTabs {
   padding: 6px 0;
@@ -303,9 +303,9 @@ summary {
   font-size: 12px;
 }
 .choiceTabs button.active {
-  color: white;
-  background: #087964;
-  border-color: #087964;
+  color: #ffffff;
+  background: var(--green-btn);
+  border-color: var(--green-btn);
 }
 .library input[type='checkbox'] {
   accent-color: var(--green);
@@ -323,7 +323,7 @@ summary {
   }
 }
 .resource-edit {
-  color: #476479;
+  color: var(--ink-2);
   padding: 4px 8px;
   gap: 5px;
   font-size: 12px;
@@ -348,10 +348,11 @@ summary {
   align-items: center;
   gap: 5px;
   padding: 8px 13px;
-  background: #f4f8fa;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
   font-size: 12px;
-  color: #557083;
+  color: var(--muted);
 }
 .casebar span {
   margin-right: 5px;
@@ -361,14 +362,15 @@ summary {
   font-size: 12px;
   border: 1px solid transparent;
   padding: 5px 9px;
-  color: #264856;
+  color: var(--ink-2);
 }
 .casebar button:hover {
-  background: #e6eff3;
+  background: var(--surface-muted);
+  color: var(--ink);
 }
 .casebar button[aria-pressed='true'] {
-  background: #d9f3ed;
-  border-color: #96d5c8;
-  color: #046752;
+  background: var(--green-soft);
+  border-color: var(--green-border);
+  color: var(--green);
   font-weight: 600;
 }

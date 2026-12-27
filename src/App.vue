@@ -10,6 +10,9 @@ import {
   FolderOpen,
   ScanLine,
   Menu,
+  Monitor,
+  Sun,
+  Moon,
 } from 'lucide-vue-next'
 import ParameterPanel from './ParameterPanel.vue'
 import Engineering from './Engineering.vue'
@@ -20,7 +23,14 @@ import ImportView from './components/ImportView.vue'
 import SwapDialogs from './components/SwapDialogs.vue'
 import DetailDialogs from './components/DetailDialogs.vue'
 import { nav } from './workbench/api.ts'
+import { themePref, setTheme, type ThemePreference } from './workbench/theme.ts'
 import { provideWorkbench } from './workbench/useWorkbench.ts'
+
+const themeModes: readonly [ThemePreference, string, typeof Monitor][] = [
+  ['system', '跟随系统主题', Monitor],
+  ['light', '浅色模式', Sun],
+  ['dark', '深色模式', Moon],
+]
 
 const {
   state,
@@ -99,6 +109,19 @@ const {
         <strong>{{ nav[page][0] }}</strong><span class="fill"></span>
         <span class="demo" v-if="d.demo"><ScanLine aria-hidden="true" />模拟环境 · 仅供试用</span
         ><span class="tag green" v-else>正式数据</span>
+        <div class="theme-switch" role="group" aria-label="界面主题">
+          <button
+            v-for="[mode, tip, Icon] in themeModes"
+            :key="mode"
+            type="button"
+            :title="tip"
+            :aria-label="tip"
+            :aria-pressed="themePref === mode"
+            @click="setTheme(mode)"
+          >
+            <component :is="Icon" aria-hidden="true" />
+          </button>
+        </div>
         <button class="sub" @click="pop('使用说明')">
           <BookOpen aria-hidden="true" />使用说明
         </button>

@@ -19,11 +19,11 @@ defineProps<{ id: string; index: Map<string, string[]>; title: string }>()
 .drawing-checks {
   margin: 10px 0 2px;
   padding: 9px 12px;
-  border: 1px solid #f0d79e;
+  border: 1px solid var(--amber-border, #f0d79e);
   border-left: 3px solid #d99726;
   background: var(--amber-bg, #fff5df);
   border-radius: 6px;
-  color: #644312;
+  color: var(--amber-ink, #644312);
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
@@ -32,7 +32,7 @@ strong {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  color: #89580d;
+  color: var(--amber-ink, #89580d);
   font-size: 12px;
 }
 code {

@@ -88,8 +88,7 @@ function chooseChart(histogram: boolean) {
         <g v-for="i in [0, 1, 2, 3, 4, 5]" :key="i">
           <path
             :d="'M85 ' + (366 - i * 66) + ' H925 M' + (85 + i * 168) + ' 36 V366'"
-            :stroke="i === 0 ? '#c3d2de' : '#e4ecf2'"
-            :stroke-dasharray="i === 0 ? undefined : '4 4'"
+            :class="i === 0 ? 'axis-line' : 'grid-line'"
           />
           <text x="72" :y="371 - i * 66" text-anchor="end">
             {{ hist ? Math.ceil(peak / 5) * i : round(Y.low + i * Y.step) }}

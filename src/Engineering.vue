@@ -198,14 +198,14 @@ const filtered = computed(() =>
   font-weight: 500;
 }
 .eng-mode-tabs button:hover:not(:disabled):not(.active) {
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--seg-hover);
   color: var(--ink);
 }
 .eng-mode-tabs button.active {
   background: var(--surface);
   color: var(--green);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(22, 43, 61, 0.12);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 .eng input:not([type='checkbox']),
 .eng textarea,

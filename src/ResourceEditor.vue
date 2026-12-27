@@ -246,7 +246,8 @@ function save() {
   flex-wrap: wrap;
   max-height: 135px;
   overflow: auto;
-  background: #f3f6f9;
+  background: var(--surface-subtle, #f3f6f9);
+  border: 1px solid var(--border, #dde6ee);
   padding: 10px;
   border-radius: 6px;
 }

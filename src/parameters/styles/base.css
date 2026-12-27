@@ -4,23 +4,83 @@
     14px/1.55 'Segoe UI',
     'Microsoft YaHei UI',
     sans-serif;
-  color: #162b3d;
-  background: transparent;
+  --surface: #ffffff;
+  --surface-subtle: #f7fafc;
+  --surface-muted: #edf2f6;
+  --surface-hover: #f2faf7;
+  --surface-selected: #e9f7f3;
   --ink: #162b3d;
   --ink-2: #435c70;
   --green: #087964;
+  --green-btn: #087964;
   --green-hover: #066150;
+  --green-border: #a7d9cd;
   --line: #dde6ee;
+  --line-subtle: #ecf1f5;
   --border-strong: #c8d5e0;
   --muted: #60778a;
   --tint: #e6f5f1;
+  --amber-bg: #fff5df;
+  --amber-ink: #8f5608;
+  --danger-bg: #fff0ea;
+  --danger-ink: #b23b25;
+  --group-bg: #edf4f1;
+  --group-ink: #275849;
+  --meter-track: #e4eeea;
+  --meter-fill: #3ca382;
+  --chart-axis: #c3d2de;
+  --chart-grid: #e4ecf2;
+  --chart-point: #088a6d;
+  --chart-stroke: #ffffff;
+  --scroll-thumb: #c5d2dc;
+  --scroll-thumb-hover: #9fb2c1;
+  --scrim: rgba(12, 31, 48, 0.44);
   --shadow-card: 0 1px 2px rgba(17, 36, 52, 0.04), 0 4px 12px rgba(17, 36, 52, 0.03);
+  --shadow-dialog: 0 22px 80px rgba(9, 43, 37, 0.24);
+  color: var(--ink);
+  background: transparent;
   font-variant-numeric: tabular-nums;
+}
+:host([data-theme='dark']) {
+  color-scheme: dark;
+  --surface: #13212f;
+  --surface-subtle: #18293a;
+  --surface-muted: #1f3347;
+  --surface-hover: #19313e;
+  --surface-selected: #15393e;
+  --ink: #e5eff6;
+  --ink-2: #b4c6d6;
+  --green: #32cca8;
+  --green-btn: #0b8a71;
+  --green-hover: #0ea083;
+  --green-border: rgba(50, 204, 168, 0.42);
+  --line: #22374a;
+  --line-subtle: #1b2e40;
+  --border-strong: #324b63;
+  --muted: #849bb0;
+  --tint: rgba(50, 204, 168, 0.14);
+  --amber-bg: #342611;
+  --amber-ink: #f7c96a;
+  --danger-bg: #3b1c1c;
+  --danger-ink: #ff9c8e;
+  --group-bg: #18303b;
+  --group-ink: #72ebd0;
+  --meter-track: #22384a;
+  --meter-fill: #32cca8;
+  --chart-axis: #3e5870;
+  --chart-grid: #22374a;
+  --chart-point: #2cc8a4;
+  --chart-stroke: #13212f;
+  --scroll-thumb: #334c62;
+  --scroll-thumb-hover: #4b6984;
+  --scrim: rgba(4, 11, 18, 0.68);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.56);
 }
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #c5d2dc transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 #app {
   height: calc(100vh - 88px);
@@ -36,7 +96,7 @@ select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--border-strong);
-  background: white;
+  background: var(--surface);
   border-radius: 8px;
   padding: 0 11px;
   min-height: 34px;
@@ -75,8 +135,8 @@ button {
   flex: none;
 }
 button:hover:not(:disabled) {
-  background: #f2faf7;
-  border-color: #a7d9cd;
+  background: var(--surface-hover);
+  border-color: var(--green-border);
   color: var(--green);
 }
 button:disabled {
@@ -89,12 +149,12 @@ textarea:focus,
 select:focus,
 .search:focus-within {
   border-color: var(--green);
-  box-shadow: 0 0 0 3px rgba(8, 121, 100, 0.2);
+  box-shadow: 0 0 0 3px rgba(44, 200, 164, 0.24);
 }
 button.primary {
-  background: var(--green);
-  border-color: var(--green);
-  color: white;
+  background: var(--green-btn);
+  border-color: var(--green-btn);
+  color: #ffffff;
   padding: 0 15px;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(6, 97, 80, 0.22);
@@ -102,12 +162,12 @@ button.primary {
 .primary:hover:not(:disabled) {
   background: var(--green-hover);
   border-color: var(--green-hover);
-  color: white;
+  color: #ffffff;
 }
 button.accent {
   background: var(--tint);
   color: var(--green);
-  border-color: #a7d9cd;
+  border-color: var(--green-border);
 }
 .icon,
 .link,
@@ -134,7 +194,7 @@ button.accent {
 }
 .bad,
 .dangerlink {
-  color: #b23b25;
+  color: var(--danger-ink);
 }
 .danger {
   color: white;
@@ -169,7 +229,8 @@ textarea {
 }
 input::placeholder,
 textarea::placeholder {
-  color: #95a29f;
+  color: var(--muted);
+  opacity: 0.78;
 }
 svg.lucide {
   width: 17px;
@@ -198,7 +259,7 @@ h4 {
 }
 p {
   line-height: 1.9;
-  color: #586e69;
+  color: var(--ink-2);
 }
 .muted,
 small,
@@ -230,9 +291,9 @@ small,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #c5d2dc;
+  background: var(--scroll-thumb);
   border-radius: 99px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9fb2c1;
+  background: var(--scroll-thumb-hover);
 }
