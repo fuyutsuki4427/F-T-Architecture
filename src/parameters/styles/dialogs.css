@@ -1,0 +1,373 @@
+dialog {
+  border: none;
+  border-radius: 14px;
+  color: inherit;
+  box-shadow: 0 22px 100px #092b253d;
+  padding: 0;
+  width: min(590px, 95vw);
+  max-height: 90vh;
+}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog::backdrop {
+  background: #112c2963;
+}
+dialog.edit,
+dialog.params,
+dialog.columns {
+  width: 820px;
+}
+dialog.detail {
+  margin: 0 0 0 auto;
+  height: 100vh;
+  max-height: none;
+  width: 510px;
+  border-radius: 14px 0 0 14px;
+}
+dialog.increment,
+dialog.batch,
+dialog.export {
+  width: 94vw;
+  height: 90vh;
+}
+dialog.export {
+  max-width: 1140px;
+}
+.modalhead,
+.actions {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.modalhead h3 {
+  overflow-wrap: anywhere;
+}
+.actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+}
+.hint {
+  background: #f4f8f6;
+  padding: 10px 22px;
+}
+.content {
+  padding: 20px 24px;
+}
+.entry + .entry,
+.helptext h4:not(:first-child) {
+  margin-top: 23px;
+}
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 18px;
+}
+.form label {
+  font-size: 13px;
+  color: #546861;
+}
+.form input,
+.form textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.platform-editor {
+  font-size: 13px;
+  color: #546861;
+  min-width: 0;
+}
+.platform-editor .row {
+  margin-top: 5px;
+}
+.platform-editor select,
+.platform-editor input {
+  flex: 1;
+  width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  margin: 0;
+}
+.grid .plan {
+  min-width: 220px;
+  max-width: 300px;
+  font-size: 12px;
+  padding: 5px 10px;
+  color: #506962;
+  white-space: normal;
+}
+.plan b {
+  color: var(--green);
+}
+.form label:only-child {
+  grid-column: 1/-1;
+}
+.datum {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf1ef;
+  color: #637570;
+}
+.datum b {
+  font-weight: 500;
+  color: var(--ink);
+  max-width: 60%;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  text-align: right;
+}
+.datum .dash {
+  color: #9caba6;
+}
+.error {
+  background: #fff0ea;
+  color: #a3381c;
+  padding: 10px 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.errors {
+  max-height: 120px;
+  overflow: auto;
+}
+.toast {
+  position: fixed;
+  z-index: 11;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  max-width: 90%;
+  color: white;
+  background: #163d32;
+  padding: 13px 22px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 5px 18px #092b2524;
+  pointer-events: none;
+}
+.gridscroll {
+  border-block: 1px solid var(--line);
+}
+.grid td,
+.grid th {
+  padding: 0;
+  border-right: 1px solid var(--line);
+}
+.grid th {
+  padding: 8px;
+}
+.grid th div {
+  width: 170px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.grid th select {
+  width: 185px;
+  height: 30px;
+  min-height: 30px;
+}
+.grid td:first-child {
+  min-width: 75px;
+  text-align: center;
+}
+.grid td button {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.grid input {
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  background: none;
+}
+.grid input:focus {
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.fieldgroup {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 100px 1fr 1fr 1fr;
+  gap: 12px;
+}
+.fieldgroup .link {
+  grid-row: span 3;
+  justify-content: flex-start;
+  align-self: start;
+}
+.fieldgroup .inline {
+  font-size: 13px;
+}
+.content > .row:first-child {
+  margin-bottom: 12px;
+}
+.exportbody {
+  display: grid;
+  grid-template-columns: 26% 74%;
+}
+.exportbody > div:first-child {
+  border-right: 1px solid var(--line);
+}
+.exportbody > div:first-child > input {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.exportbody .content > .inline {
+  display: flex;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.helptext p {
+  overflow-wrap: anywhere;
+  margin-bottom: 10px;
+}
+@media (max-width: 1150px) {
+  .subnav {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  nav button {
+    padding: 0 10px;
+  }
+  .models td,
+  .models th {
+    padding: 9px 8px;
+    font-size: 12.5px;
+  }
+  .meter i {
+    display: none;
+  }
+  .rule {
+    gap: 7px;
+  }
+  .exportbody .content {
+    padding: 14px;
+  }
+  .fieldgroup {
+    grid-template-columns: 90px 1fr 1fr;
+  }
+}
+@media (max-height: 760px) {
+  .subnav {
+    min-height: 44px;
+  }
+  .pagehead {
+    min-height: 48px;
+  }
+  .tools,
+  .modalhead,
+  .actions,
+  .tray {
+    padding: 10px 15px;
+  }
+  .models td {
+    padding-block: 8px;
+  }
+  .welcome-copy {
+    padding: 4%;
+  }
+  .try {
+    padding: 13px 20px;
+  }
+}
+
+.tools,
+.actions {
+  flex-wrap: wrap;
+}
+.subnav,
+nav,
+.row.tools {
+  overflow-x: auto;
+}
+.pagehead h1 {
+  font-size: 20px;
+  letter-spacing: 0.1px;
+}
+.maintenance {
+  justify-content: flex-end;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.library .tools {
+  padding: 12px 16px 8px;
+  gap: 10px;
+}
+.library .search {
+  flex: 1 1 280px;
+  min-width: 220px;
+  background: white;
+  border-color: var(--border-strong);
+}
+.library .tools select {
+  max-width: 168px;
+}
+.library .scroll {
+  padding-bottom: 4px;
+}
+.linked-info,
+.result-links {
+  padding: 0 16px 10px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.result-links b {
+  color: var(--ink);
+}
+.result-links .scope-chip {
+  padding: 0 8px;
+  min-height: 28px;
+  background: var(--tint);
+  color: var(--green);
+}
+.linked-info {
+  padding: 8px 24px;
+  background: var(--tint);
+}
+.models .model-code {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 20px;
+}
+.models .bom-link {
+  font-size: 12px;
+  gap: 3px;
+  min-height: 20px;
+  font-weight: 500;
+}
+.models .bom-link svg {
+  width: 13px;
+  height: 13px;
+}
+.models .missing {
+  color: #60778a;
+}
+.models td.pin {
+  padding-block: 7px;
+}
+.tray {
+  flex-wrap: wrap;
+}
+@media (max-width: 1020px) {
+  #app {
+    overflow: auto;
+  }
+  .param-main {
+    min-width: 825px;
+  }
+}

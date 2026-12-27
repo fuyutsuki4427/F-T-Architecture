@@ -1,0 +1,220 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    14px/1.55 'Segoe UI',
+    'Microsoft Yahei UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  --bg: #f2f5f8;
+  --surface: #ffffff;
+  --surface-subtle: #f7fafc;
+  --surface-muted: #edf2f6;
+  --ink: #162b3d;
+  --ink-2: #435c70;
+  --muted: #60778a;
+  --border: #dde6ee;
+  --border-strong: #c8d5e0;
+  --green: #087964;
+  --green-hover: #066150;
+  --green-soft: #e6f5f1;
+  --green-border: #a7d9cd;
+  --focus-ring: rgba(8, 121, 100, 0.22);
+  --amber-bg: #fff5df;
+  --amber-ink: #8f5608;
+  --blue-bg: #eaf3fe;
+  --blue-ink: #245d94;
+  --danger-bg: #feeae5;
+  --danger-ink: #b13624;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --shadow-card: 0 1px 2px rgba(17, 36, 52, 0.04), 0 4px 12px rgba(17, 36, 52, 0.03);
+  --shadow-modal: 0 24px 64px rgba(12, 31, 48, 0.24), 0 2px 8px rgba(12, 31, 48, 0.08);
+  color: var(--ink);
+  background: var(--bg);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c5d2dc transparent;
+}
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c5d2dc;
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9fb2c1;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--ink);
+}
+h2 {
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 18px 0 8px;
+  color: var(--ink);
+}
+p {
+  margin: 10px 0 14px;
+  line-height: 1.75;
+}
+small,
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+small {
+  display: block;
+  font-weight: 400;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 7px 12px;
+  min-width: 0;
+}
+input,
+select,
+textarea {
+  max-width: 100%;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    background-color 0.14s ease;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
+  font-size: 13px;
+  font-weight: 500;
+}
+button:hover:not(:disabled) {
+  color: var(--green);
+  border-color: var(--green-border);
+  background: #f2faf7;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--green);
+  color: #ffffff;
+  border-color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(6, 97, 80, 0.22);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--green-hover);
+  border-color: var(--green-hover);
+  color: #ffffff;
+}
+button.icon,
+.sub,
+.link {
+  border: 0;
+  background: none;
+  padding: 5px;
+}
+.icon {
+  color: var(--muted);
+  border-radius: var(--r-sm);
+}
+.icon:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+.link,
+.sub {
+  color: var(--green);
+  font-weight: 600;
+}
+.link {
+  padding: 2px 0;
+}
+.link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.compact {
+  padding: 5px 10px;
+  background: var(--surface);
+  color: var(--green);
+  border-color: var(--green-border);
+}
+.lucide {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke-width: 1.8;
+}
+code,
+.mono,
+textarea {
+  font:
+    13px/1.6 Consolas,
+    'Cascadia Mono',
+    monospace;
+  letter-spacing: 0.1px;
+}
+code {
+  font-weight: 600;
+  color: #3f5b72;
+}
+span.fill,
+.fill {
+  flex: 1;
+}

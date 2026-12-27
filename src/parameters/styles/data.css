@@ -1,0 +1,240 @@
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+}
+th,
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #ecf1f5;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: #f7fafc;
+  color: var(--muted);
+  font-size: 12px;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.models th,
+.models td {
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.models th {
+  cursor: pointer;
+  padding: 9px 10px;
+}
+.models td {
+  padding: 10px 10px;
+}
+.models th svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  color: #96a8b5;
+}
+.models tr,
+.hit .tools {
+  cursor: pointer;
+}
+tbody tr {
+  background: white;
+  transition: background-color 0.1s ease;
+}
+tbody tr:hover {
+  background: #f3faf7;
+}
+tbody tr.picked {
+  background: #e9f7f3;
+}
+.check,
+.pin,
+.compare tr > *:first-child,
+.grid tr > *:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+td.check,
+td.pin,
+.compare td:first-child,
+.grid td:first-child {
+  background: inherit;
+}
+.models .check {
+  width: 40px;
+  min-width: 40px;
+  padding: 0 0 0 14px;
+}
+.pin {
+  left: 40px;
+  min-width: 132px;
+}
+th.check,
+th.pin,
+.compare th:first-child,
+.grid th:first-child {
+  z-index: 3;
+}
+.num {
+  text-align: right;
+}
+.chev {
+  color: #9daea9;
+  width: 35px;
+}
+.meter {
+  justify-content: flex-end;
+  display: inline-flex;
+  gap: 9px;
+}
+.meter i,
+.bar {
+  border-radius: 4px;
+  background: #e4eeea;
+  width: 46px;
+  height: 5px;
+  overflow: hidden;
+}
+.meter em,
+.bar i {
+  display: block;
+  background: #45aa88;
+  height: 100%;
+  border-radius: 4px;
+}
+.dash {
+  color: #93a5a0;
+}
+.pager {
+  border-top: 1px solid var(--line);
+  padding: 10px 20px;
+  flex: none;
+}
+.pager select {
+  font-size: 13px;
+  min-height: 30px;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  gap: 16px;
+  padding: 60px 10px;
+}
+.empty svg {
+  width: 25px;
+  height: 25px;
+}
+.empty button svg {
+  width: 17px;
+  height: 17px;
+}
+.compare td,
+.compare th {
+  min-width: 214px;
+  max-width: 320px;
+  border-right: 1px solid var(--line);
+}
+.compare th .link {
+  white-space: normal;
+  text-align: left;
+}
+.compare .group {
+  background: #edf4f1;
+  color: #326554;
+  font-weight: bold;
+  font-size: 13px;
+}
+.group td {
+  padding: 8px 15px;
+}
+.changed {
+  background: #fff8e7;
+}
+.delta {
+  margin-left: 10px;
+  color: #976112;
+}
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-gutter: auto;
+}
+.guidance summary {
+  cursor: pointer;
+}
+.guidance p {
+  padding-top: 8px;
+}
+.tabs {
+  margin: 10px 0 0;
+}
+.hit strong {
+  color: var(--green);
+  min-width: 75px;
+}
+.hit .link {
+  white-space: normal;
+  max-width: 30%;
+  overflow-wrap: anywhere;
+}
+.hit .bar {
+  width: 140px;
+  height: 7px;
+}
+.hit .tools:hover {
+  background: #f7faf9;
+}
+.chart {
+  display: block;
+  width: 98%;
+  height: calc(100vh - 380px);
+  min-height: 300px;
+  margin: auto;
+  fill: #60778a;
+  font-size: 12.5px;
+}
+.chart .axis-title {
+  fill: #27445a;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.chart rect,
+.chart circle {
+  cursor: pointer;
+  fill: #088a6d;
+  opacity: 0.86;
+  stroke: white;
+  stroke-width: 1.5;
+  transition:
+    fill 0.14s ease,
+    opacity 0.14s ease;
+}
+.chart .selected,
+.chart circle:hover,
+.chart rect:hover {
+  fill: #e38b1d;
+  opacity: 1;
+}
+.chart-readout {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  background: #f2f6f9;
+  border: 1px solid var(--line);
+  padding: 4px 10px;
+  border-radius: 6px;
+}

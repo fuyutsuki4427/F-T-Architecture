@@ -27,14 +27,24 @@ Windows x64，Node.js 24.14.1，Vue 3，TypeScript，内置 SQLite。开发机�
 
 ## 代码
 
-- server/domain.ts 实现图号解析、数量差异、同配索引、整组追溯和两级规则遍历，前端与测试共用。
-- server/fixtures.ts 包含模拟数据发生器和待审核的工程检查规则。
-- server/store.ts 封装 SQLite、历史快照和并发提交检查。
-- server/main.ts 提供本机 HTTP 服务与可选受控代理入口。
-- src/App.vue、src/Machine.vue 分别提供业务界面和三维交互视图。src/studio.ts 按需加载 Three.js。src/assemblies.ts 定义分类、标注点和分系统视图。
-- assets/tractor.glb 已内置。需要重建时使用 Blender 5.3.1，以命令 blender -b --factory-startup --python-exit-code 1 -P tools/tractor.py 生成 work/TA-40.blend 和 GLB，然后执行测试和构建。分组名 TA_ 后接三位分类，网格按材质分开。tools/model/ 下按车身、底盘、动力、悬挂、车轮和摄影棚拆分脚本。附加 -- --draft --preview 可快速生成 work/preview.glb 和 work/TA-preview.blend，略过烘焙且不会覆盖正式资源。
-
-- 另用同一命令附加 `-- --options` 生成 assets/options.glb，包含 452、461、620 和 241～247。工作台合并两份本地模型，按清单分类显示。单独生成整车可附加 `-- --rops`、`-- --electric` 或 `-- --rops --electric`，在 work 目录输出各自的 GLB 与 Blender 文件。
+- **后端服务（`server/`）**：
+  - `server/main.ts`：本机 HTTP 服务、静态资源分发与可选受控内网代理入口。
+  - `server/domain.ts`：图号解析、数量差异、同配索引、整组追溯和两级规则遍历，前后端与测试共用。
+  - `server/store.ts`、`server/storeSchema.ts`、`server/storeMutations.ts`：SQLite 状态仓储门面、库表初始化/增量迁移及事务写入与乐观锁校验。
+  - `server/parameters.ts`、`server/parameterCalculator.ts`、`server/parameterBatch.ts`：整机参数库读写、离线 Rust 计算组件调用及批量校验/预演/入库逻辑。
+  - `server/engineering.ts`、`server/actions.ts`、`server/platforms.ts`、`server/fixtures.ts`、`server/migrate.ts`：接口档案、更改影响追溯、关联发现、通用化分析、平台归属计算、模拟数据生成与 TracBase 数据迁移。
+- **离线参数计算与 Excel 组件（`calculator/`）**：Rust 实现的参数清洗、加权选型排序与 Excel 读写工具（构建为 `ta-calculator`）。
+- **前端界面（`src/`）**：
+  - `src/App.vue`、`src/workbench/`（`api.ts`、`useWorkbench.ts`、`usePlatformState.ts`）：应用主壳与统一状态组合式模块。
+  - `src/components/`（`WorkbenchView.vue`、`LibraryViews.vue`、`PlatformsView.vue`、`ImportView.vue`、`SwapDialogs.vue`、`DetailDialogs.vue`）：方案工作台、整机/总成资源库、对比与规则、平台管理、清单导入及通用弹窗视图。
+  - `src/Engineering.vue` 及子视图（`Ports.vue`、`Analysis.vue`、`Discovery.vue`、`Commonality.vue`、`Cases.vue`、`InterfaceCompare.vue`）：工程工作台五大分析模块与接口对比组件。
+  - `src/Machine.vue`、`src/MachineFlat.vue`、`src/studio.ts`、`src/assemblies.ts`、`src/bonnet.ts`：三维交互视图、二维回退图与按需加载的 Three.js 场景引擎。
+  - `src/ParameterPanel.vue` 与 `src/parameters/`（含 `styles/`）：通过 Shadow DOM 隔离嵌入的整机参数库（查询、对比、智能选型、参数分布图表、批量录入）。
+  - `src/style.css` 与 `src/styles/`（`tokens.css`、`shell.css`、`workbench.css`、`overlays.css`）：全局设计 Token、壳层、工作台与弹窗响应式样式。
+- **三维建模与离线打包（`assets/`、`tools/`）**：
+  - `assets/tractor.glb` 已内置。需要重建时使用 Blender 5.3.1，以命令 `blender -b --factory-startup --python-exit-code 1 -P tools/tractor.py` 生成 `work/TA-40.blend` 和 GLB，然后执行测试和构建。分组名 `TA_` 后接三位分类，网格按材质分开。`tools/model/` 下按车身、底盘、动力、悬挂、车轮和摄影棚拆分脚本。附加 `-- --draft --preview` 可快速生成 `work/preview.glb` 和 `work/TA-preview.blend`，略过烘焙且不会覆盖正式资源。
+  - 另用同一命令附加 `-- --options` 生成 `assets/options.glb`，包含 452、461、620 和 241～247。工作台合并两份本地模型，按清单分类显示。单独生成整车可附加 `-- --rops`、`-- --electric` 或 `-- --rops --electric`，在 `work` 目录输出各自的 GLB 与 Blender 文件。
+  - `tools/package.py` 按白名单打包运行时、所有 `server/*.ts` 模块、`web/` 产物、计算组件与文档。
 
 ## 三维资源
 
