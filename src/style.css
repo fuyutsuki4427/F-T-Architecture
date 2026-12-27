@@ -599,6 +599,52 @@ em {
 .selected .mono {
   font: 14px Consolas;
 }
+.check-link {
+  margin-top: 9px;
+  font-size: 12px;
+}
+.check-link svg {
+  width: 13px;
+  height: 13px;
+}
+.candidate-info {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.entry:has(.drawing-checks) {
+  align-items: flex-end;
+}
+.group-change {
+  border-top: 1px solid var(--border);
+  padding-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.group-change input[type='checkbox'] {
+  display: inline-block;
+  width: auto;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+  accent-color: var(--green);
+}
+.group-change small {
+  margin-left: 21px;
+}
+.swap-rules {
+  background: #f2f7fb;
+  color: #335673;
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.swap-rules summary {
+  padding: 8px 0;
+}
+.swap-rules p {
+  margin: 0;
+  padding-bottom: 8px;
+}
 .sectiontitle {
   font-weight: 600;
   padding: 4px 18px 9px;

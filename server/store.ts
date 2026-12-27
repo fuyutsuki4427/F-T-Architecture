@@ -86,6 +86,14 @@ export class Store {
     check(id === '' || (valid(id) && this.read('platforms', id)), '请选择已创建的平台')
     return id
   }
+  private activeParts() {
+    return new Set(
+      this.db
+        .prepare("SELECT body FROM docs WHERE kind='boms'")
+        .all()
+        .flatMap((r) => (JSON.parse(String(r.body)) as Bom).items),
+    )
+  }
   private bind(type: 'vehicle' | 'part', key: string, platformId: string) {
     const binding = type + ':' + key
     if ((platformId === 'auto' && type === 'part') || (type === 'vehicle' && platformId === '')) {
@@ -148,6 +156,7 @@ export class Store {
       bindings: all('bindings'),
       plans: all('plans'),
       rules: all('rules').map(withScope),
+      partChecks: all('partChecks'),
       decisions: all('decisions'),
     }
   }
@@ -165,15 +174,7 @@ export class Store {
           '请选取 1 至 1500 个对象',
         )
         const keys = new Set<string>(p.keys)
-        const active =
-          p.type === 'part'
-            ? new Set(
-                this.db
-                  .prepare("SELECT body FROM docs WHERE kind='boms'")
-                  .all()
-                  .flatMap((r) => (JSON.parse(String(r.body)) as Bom).items),
-              )
-            : null
+        const active = p.type === 'part' ? this.activeParts() : null
         for (const key of keys) {
           check(
             valid(key) && (active ? active.has(key) : this.read('boms', key)),
@@ -222,6 +223,18 @@ export class Store {
       } else if (action === 'deletePlan') {
         check(label(p.name))
         db.prepare("DELETE FROM docs WHERE kind='plans' AND key=?").run(p.name)
+      } else if (action === 'partChecks') {
+        check(valid(p.id) && this.activeParts().has(p.id), '请选择在产清单中的完整总成图号')
+        check(
+          Array.isArray(p.checks) &&
+            p.checks.length <= 20 &&
+            p.checks.every((line: string) => label(line, 500)),
+          '每个图号最多 20 条检查事项，每条 1～500 字且不能换行',
+        )
+        const checks = p.checks.map((line: string) => line.trim())
+        check(new Set(checks).size === checks.length, '检查事项重复，请合并后保存')
+        if (checks.length) this.put('partChecks', p.id, { id: p.id, checks })
+        else db.prepare("DELETE FROM docs WHERE kind='partChecks' AND key=?").run(p.id)
       } else if (action === 'rule') {
         check(
           has(p.a) && has(p.b) && p.a !== p.b && label(p.kind, 20) && label(p.check, 500),

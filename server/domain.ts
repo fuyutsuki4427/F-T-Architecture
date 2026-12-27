@@ -1,6 +1,7 @@
 import type { Platform, Binding } from './platforms.ts'
 export type Category = { code: string; name: string; module: string; note: string; groupName: string }
 export type Rule = { a: string; b: string; kind: string; check: string; preset?: boolean }
+export type PartChecks = { id: string; checks: string[] }
 export type Decision = { left: string; right: string; state: string; note: string }
 export type Bom = { id: string; version: string; frozen: string; items: string[] }
 export type Plan = { platformId?: string; name: string; base: Bom; items: string[]; focus: string }
@@ -13,6 +14,7 @@ export type State = {
   bindings: Binding[]
   plans: Plan[]
   rules: Rule[]
+  partChecks: PartChecks[]
   decisions: Decision[]
 }
 
@@ -95,7 +97,7 @@ export function adjacent(c: string, rules: Rule[]) {
 }
 // Do not require the alternative operator station or powertrain on shared components.
 // Keep links to present parts, including mixed lists, and missing items within a subsystem.
-function applicable(c: string, items: string[], rules: Rule[]) {
+export function applicable(c: string, items: string[], rules: Rule[]) {
   const present = new Set(items.map(code))
   const ev = present.has('243') && present.has('241') && !present.has('100')
   return adjacent(c, rules).filter(({ target, preset }) => {

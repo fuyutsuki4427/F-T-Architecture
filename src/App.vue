@@ -27,6 +27,7 @@ import {
   Menu,
 } from 'lucide-vue-next'
 import Machine from './Machine.vue'
+import DrawingChecks from './DrawingChecks.vue'
 import PlatformPicker from './PlatformPicker.vue'
 import { Tags, Tag, Pencil } from 'lucide-vue-next'
 import { platformIndex, tagKey, prefixOf } from '../server/platforms.ts'
@@ -34,6 +35,7 @@ import type { Platform } from '../server/platforms.ts'
 import {
   code,
   parse,
+  applicable,
   demoCases,
   diff,
   indexBoms,
@@ -51,6 +53,7 @@ const state = shallowRef<State>()
 const d = computed(() => state.value!)
 const dict = computed(() => new Map(d.value.dict.map((x) => [x.code, x])))
 const idx = computed(() => indexBoms(d.value.boms))
+const checks = computed(() => new Map((d.value.partChecks ?? []).map((r) => [r.id, r.checks])))
 const cat = (c: string) => dict.value.get(c)
 const name = (c: string) => cat(c)?.name || '未识别'
 const label = (id: string) => name(code(id))
@@ -246,6 +249,7 @@ const candidates = computed(() => {
   )
 })
 const rowIndex = ref(-1)
+const swapRules = computed(() => applicable(code(target.value), items.value, d.value.rules))
 function replace(id: string, i = items.value.indexOf(id)) {
   sourceScope.value = ''
   limit.value = 100
@@ -343,10 +347,30 @@ const parts = computed(() =>
   [...idx.value.byId.keys()].filter(
     (x) =>
       (libTag.value === '*' || libTag.value === origin(x)) &&
-      (matching(x) || match(tagName(origin(x)))) &&
+      (!only.value || checks.value.has(x)) &&
+      (matching(x) || match(tagName(origin(x))) || checks.value.get(x)?.some((s) => match(s))) &&
       (!group.value || mod(x) === group.value),
   ),
 )
+const draftChecks = ref('')
+function editChecks(id: string) {
+  part.value = id
+  draftChecks.value = checks.value.get(id)?.join('\n') || ''
+  pop('图号设计检查事项')
+}
+async function saveChecks(clear = false) {
+  const id = part.value
+  if (clear && !confirm('确认清除 ' + id + ' 的全部设计检查事项？')) return
+  const lines = clear
+    ? []
+    : draftChecks.value
+        .split(/\r\n?|\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+  if (!clear && !lines.length) return
+  if (await change('partChecks', { id, checks: lines }))
+    say(id + (clear ? ' 的检查事项已清除' : ' 已保存 ' + lines.length + ' 条检查事项'))
+}
 function view(id: string) {
   part.value = id
   pop('总成应用记录')
@@ -431,7 +455,14 @@ async function addRule() {
 }
 async function decide() {
   const e = picked.value!
-  if (await change('decision', { left: e.source, right: e.id, state: verdict.value, note: memo.value }))
+  if (
+    await change('decision', {
+      left: e.source,
+      right: e.id,
+      state: verdict.value,
+      note: memo.value,
+    })
+  )
     say('已记录这对图号的工程结论')
 }
 const supporting = computed(() =>
@@ -623,7 +654,7 @@ const referenceList = computed(() =>
     ),
   ),
 )
-watch([libTag, q, group, page], () => {
+watch([libTag, q, group, page, only], () => {
   size.value = 60
   selectedRows.value = []
 })
@@ -685,7 +716,7 @@ function setPanelMode(mode: PanelMode) {
         <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.5</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v0.5.1</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
@@ -717,10 +748,14 @@ function setPanelMode(mode: PanelMode) {
           >
           <template v-if="page === 4"
             ><span class="fill"></span><button @click="pop('分类字典')"><BookOpen />分类字典</button
+            ><button @click="go(2)">图号检查事项</button
             ><button class="primary" @click="editRule()"><Plus />新增规则</button></template
           >
         </div>
         <div v-if="error && !dialog" class="notice">{{ error }}</div>
+        <div v-if="!d.partChecks" class="notice">
+          当前服务版本较旧，图号检查事项暂不可用。请先保存方案，重启本地服务后刷新页面。
+        </div>
         <template v-if="page === 0">
           <div v-if="!base" class="card empty">
             选择量产配置开始搭建方案 <button @click="go(1)">整机资源库</button
@@ -882,6 +917,14 @@ function setPanelMode(mode: PanelMode) {
                       ></span
                       ><button class="compact" @click="replace(focus)"><ArrowRightLeft />替换</button>
                     </div>
+                    <DrawingChecks :id="focus" :index="checks" title="当前图号" />
+                    <button
+                      v-if="d.partChecks && idx.byId.has(focus)"
+                      class="link check-link"
+                      @click="editChecks(focus)"
+                    >
+                      <Pencil />{{ checks.has(focus) ? '编辑' : '添加' }}图号检查事项
+                    </button>
                   </div>
                   <div class="sourcebar">
                     <Tag />来源 · {{ tagName(origin(focus))
@@ -916,6 +959,13 @@ function setPanelMode(mode: PanelMode) {
                   <div class="delta" v-for="ch in changes">
                     <b>{{ ch.kind }} · {{ name(ch.c) }}</b
                     ><small>{{ ch.from.join('、') || '—' }} → {{ ch.to.join('、') || '—' }}</small>
+                    <DrawingChecks
+                      v-for="id in unique([...ch.from, ...ch.to])"
+                      :key="id"
+                      :id="id"
+                      :index="checks"
+                      :title="ch.to.includes(id) ? '方案件' : '原件'"
+                    />
                   </div>
                   <div v-if="changes.length" class="sectiontitle">
                     需复核的直接关系 · {{ effects.out.length }}
@@ -1033,7 +1083,13 @@ function setPanelMode(mode: PanelMode) {
             <div class="search">
               <Search /><input
                 v-model="q"
-                :placeholder="page === 1 ? '整机编码、版本或完整总成号' : '搜索分类、名称或图号'"
+                :placeholder="
+                  page === 1
+                    ? '整机编码、版本或完整总成号'
+                    : page === 2
+                      ? '搜索图号、分类、名称或检查事项'
+                      : '搜索分类、名称或图号'
+                "
               />
             </div>
             <select v-if="page === 1 || page === 2" v-model="libTag" aria-label="平台筛选">
@@ -1051,6 +1107,9 @@ function setPanelMode(mode: PanelMode) {
               <option value="">全部模块</option>
               <option v-for="m in unique(d.dict.map((v) => v.module))">{{ m }}</option>
             </select>
+            <label v-if="page === 2" class="checkbox">
+              <input type="checkbox" v-model="only" />仅看有检查事项
+            </label>
             <span class="muted"
               >共
               {{ [0, tableBoms.length, parts.length, comp.length, filteredRules.length][page] }}
@@ -1123,6 +1182,7 @@ function setPanelMode(mode: PanelMode) {
                   <th>分类</th>
                   <th>一级部件</th>
                   <th>模块</th>
+                  <th>设计检查事项</th>
                   <th>应用配置</th>
                 </tr>
               </thead>
@@ -1146,11 +1206,17 @@ function setPanelMode(mode: PanelMode) {
                   <td>{{ label(id) }}</td>
                   <td>{{ mod(id) }}</td>
                   <td>
+                    <button class="link" :disabled="!d.partChecks" @click.stop="editChecks(id)">
+                      {{ checks.has(id) ? checks.get(id)?.length + ' 条 · 编辑' : '添加事项' }}
+                    </button>
+                  </td>
+                  <td>
                     <button class="link">{{ idx.byId.get(id)?.length }} 个配置 <ChevronRight /></button>
                   </td>
                 </tr>
               </tbody>
             </table>
+            <div v-if="page === 2 && !parts.length" class="empty">没有符合筛选条件的总成</div>
             <table v-if="page === 3">
               <thead>
                 <tr>
@@ -1306,6 +1372,35 @@ function setPanelMode(mode: PanelMode) {
         </div>
         <div class="body">
           <div class="notice" v-if="error">{{ error }}</div>
+          <template v-if="dialog === '图号设计检查事项'">
+            <b>{{ label(part) }}</b> · <code>{{ part }}</code>
+            <p class="muted">
+              只对这个完整图号生效，所有使用它的方案共享。每行一条，最多 20 条，每条最多 500 字。
+            </p>
+            <label
+              >设计检查事项
+              <textarea
+                v-model="draftChecks"
+                rows="7"
+                placeholder="填写检查内容、适用条件或依据，可粘贴多行"
+              ></textarea>
+            </label>
+            <div class="line">
+              <button
+                v-if="checks.has(part)"
+                class="link red"
+                :disabled="busy"
+                @click="saveChecks(true)"
+              >
+                清除全部事项
+              </button>
+              <span class="fill"></span>
+              <button @click="pop()">取消</button>
+              <button class="primary" :disabled="busy || !draftChecks.trim()" @click="saveChecks()">
+                保存事项
+              </button>
+            </div>
+          </template>
           <template v-if="dialog === '编辑平台' || dialog === '新建平台'"
             ><label
               >平台名称<input
@@ -1409,6 +1504,14 @@ function setPanelMode(mode: PanelMode) {
               <b>{{ label(target) }}</b><code>{{ target }}</code
               ><span class="fill"></span><button class="link red" @click="apply('')">从方案移除</button>
             </div>
+            <DrawingChecks v-if="target" :id="target" :index="checks" title="原件" />
+            <details v-if="target && swapRules.length" class="swap-rules">
+              <summary>分类关联检查 · {{ swapRules.length }} 条</summary>
+              <p v-for="r in swapRules" :key="r.target">
+                <b>{{ r.target }} {{ name(r.target) }} · {{ r.kind }}</b>
+                <small>{{ r.check }}</small>
+              </p>
+            </details>
             <p class="muted">
               {{
                 target ? '按同分类列出在产资源，应用后重新计算关联。' : '从在产资源中选择要添加的总成。'
@@ -1428,8 +1531,8 @@ function setPanelMode(mode: PanelMode) {
                 {{ v || '全部来源' }}
               </button>
             </div>
-            <div class="entry" v-for="id in candidates.slice(0, limit)">
-              <div>
+            <div class="entry" v-for="id in candidates.slice(0, limit)" :key="id">
+              <div class="candidate-info">
                 <b>{{ id }}</b>　<span
                   :class="[
                     'tag',
@@ -1442,9 +1545,9 @@ function setPanelMode(mode: PanelMode) {
                   <template v-if="targetTag">目标平台 {{ uses(id) }} 个 / </template>全部
                   {{ idx.byId.get(id)?.length }} 个配置</small
                 >
+                <DrawingChecks :id="id" :index="checks" title="候选件" />
               </div>
-              <span class="fill"></span
-              ><button @click="apply(id)">{{ target ? '应用替换' : '添加' }}</button>
+              <button @click="apply(id)">{{ target ? '应用替换' : '添加' }}</button>
             </div>
             <button v-if="limit < candidates.length" @click="limit += 100">加载更多</button>
             <p v-if="!candidates.length">暂无符合条件的其他资源</p></template
@@ -1456,6 +1559,8 @@ function setPanelMode(mode: PanelMode) {
             </div>
             <p class="mono">{{ picked.source }} ↔ {{ picked.id || '未列出' }}</p>
             <div class="hint"><Info />{{ picked.kind }} · {{ picked.check }}</div>
+            <DrawingChecks :id="picked.source" :index="checks" title="主件" />
+            <DrawingChecks :id="picked.id" :index="checks" title="当前关联件" />
             <p v-if="picked.record">已录依据 · {{ picked.record.note }}</p>
             <h3>同配记录</h3>
             <select v-model="other">
@@ -1467,6 +1572,7 @@ function setPanelMode(mode: PanelMode) {
                 {{ x === picked.id ? '· 当前' : '' }}
               </option>
             </select>
+            <DrawingChecks v-if="other !== picked.id" :id="other" :index="checks" title="候选关联件" />
             <div class="line">
               <p>
                 全部 {{ supporting.length }} / {{ picked.total }} 个配置共同使用<small v-if="targetTag"
@@ -1500,6 +1606,10 @@ function setPanelMode(mode: PanelMode) {
           >
           <template v-if="dialog === '总成应用记录'">
             <h3>{{ part }} · {{ label(part) }}</h3>
+            <DrawingChecks :id="part" :index="checks" title="当前图号" />
+            <button v-if="d.partChecks && idx.byId.has(part)" class="sub" @click="editChecks(part)">
+              <Pencil />{{ checks.has(part) ? '编辑' : '添加' }}图号检查事项
+            </button>
             <button class="labelTag" :disabled="!idx.byId.has(part)" @click="beginBind('part', [part])">
               <Tag />来源平台 · {{ tagName(origin(part)) }} ·
               {{ platforms.overrides.has(part) ? '手动指定' : '前缀识别' }}
@@ -1577,6 +1687,7 @@ function setPanelMode(mode: PanelMode) {
           >
           <template v-if="dialog === '整组搭配追溯'">
             <b>{{ focus }} · {{ label(focus) }}</b>
+            <DrawingChecks :id="focus" :index="checks" title="主件" />
             <p class="muted">
               取当前总成及所有直接关联分类，逐份核对同一配置内的图号和数量。整组同配只说明清单一致，缺项也须复核。
             </p>
@@ -1598,20 +1709,35 @@ function setPanelMode(mode: PanelMode) {
               <template v-else
                 ><h3>按此配置联动替换</h3>
                 <p class="muted">仅允许选择一对一的替换。缺项、多号和当前主件保持原样，需单独核对。</p>
-                <label v-for="r in set.gap" class="line"
-                  ><input
-                    type="checkbox"
-                    v-model="checked"
-                    :value="r.c"
-                    :disabled="!set.eligible.includes(r)"
-                    style="width: auto; margin-right: 8px"
-                  />{{ r.c }} {{ name(r.c) }}
-                  <small class="mono"
-                    >{{ r.from.join('、') || '未列' }} → {{ r.to.join('、') || '未列' }}</small
-                  ><small v-for="id in r.to"
-                    >{{ tagName(origin(id)) }} · {{ relation(id) }}</small
-                  ></label
-                >
+                <div v-for="r in set.gap" :key="r.c" class="group-change">
+                  <label
+                    ><input
+                      type="checkbox"
+                      v-model="checked"
+                      :value="r.c"
+                      :disabled="!set.eligible.includes(r)"
+                    />{{ r.c }} {{ name(r.c) }}
+                    <small class="mono"
+                      >{{ r.from.join('、') || '未列' }} → {{ r.to.join('、') || '未列' }}</small
+                    ><small v-for="id in r.to"
+                      >{{ tagName(origin(id)) }} · {{ relation(id) }}</small
+                    ></label
+                  >
+                  <DrawingChecks
+                    v-for="id in unique(r.from)"
+                    :key="'from' + id"
+                    :id="id"
+                    :index="checks"
+                    title="原件"
+                  />
+                  <DrawingChecks
+                    v-for="id in unique(r.to)"
+                    :key="'to' + id"
+                    :id="id"
+                    :index="checks"
+                    title="历史配套件"
+                  />
+                </div>
                 <div class="line">
                   <button @click="checked = set.eligible.map((r) => r.c)">全选可替换项</button
                   ><button class="primary" :disabled="!checked.length" @click="applySet">
@@ -1641,6 +1767,9 @@ function setPanelMode(mode: PanelMode) {
               Esc 返回。三维模型仅按分类示意，不推断图号间的实际尺寸或干涉。
             </p>
             <h3>2　试换前桥</h3>
+            <p>
+              在「总成资源库」或「总成联动」按完整图号维护设计检查事项。直接替换、选用关联件或整组替换时，先核对原件和候选件下方的事项。未填写事项的图号仍需自行核对。
+            </p>
             <p>
               点击 311
               前桥，选择替换。检查总成联动，点击任一关联项可查看搭配证据、选取历史配套件。变更影响汇总所有改动和两级关系。
