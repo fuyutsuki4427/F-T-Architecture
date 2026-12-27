@@ -399,29 +399,33 @@ onBeforeUnmount(() => {
 }
 .viewer select,
 .viewer button {
-  color: #d7e8f0;
-  background: #223a4a;
-  border: 1px solid #415968;
+  color: #dcebf3;
+  background: rgba(25, 48, 64, 0.84);
+  border: 1px solid rgba(114, 152, 174, 0.34);
   border-radius: 6px;
   font-size: 12px;
-  padding: 6px;
+  padding: 5px 8px;
   line-height: 1.5;
   cursor: pointer;
-  max-width: 148px;
+  max-width: 152px;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
 }
 .viewer select {
-  padding: 5px 6px;
+  padding: 5px 7px;
 }
 .viewer select.system {
-  color: #88f0d7;
+  color: #8cf2da;
   font-weight: 600;
-  width: 104px;
+  width: 108px;
 }
 .viewer button:hover:not(:disabled),
 .viewer [aria-pressed='true'] {
-  background: #255758;
-  border-color: #71cbb7;
-  color: #b6ffed;
+  background: rgba(23, 98, 90, 0.78);
+  border-color: #66d4bc;
+  color: #d6fff4;
 }
 .stage {
   position: relative;
@@ -485,22 +489,24 @@ onBeforeUnmount(() => {
 .viewer .callout {
   position: absolute;
   text-align: center;
-  background: #132637ee;
-  color: #e3ecf5;
-  border-color: #557184;
+  background: rgba(14, 32, 46, 0.9);
+  backdrop-filter: blur(4px);
+  color: #e6f0f7;
+  border-color: rgba(114, 152, 174, 0.55);
   gap: 5px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   font-size: 12px;
-  box-shadow: 0 3px 12px #0002;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 .callout b {
-  font: 600 11px Consolas;
-  color: #a3c0d0;
+  font: 600 11px Consolas, monospace;
+  color: #9ec0d4;
 }
 .callout.chosen3 {
-  background: #086b5e;
-  color: #fff;
-  border-color: #4af6c1;
+  background: #087361;
+  color: #ffffff;
+  border-color: #5ef5c7;
+  box-shadow: 0 0 0 2px rgba(94, 245, 199, 0.2), 0 4px 14px rgba(0, 0, 0, 0.3);
 }
 .chosen3 b {
   color: #7ffed3;
@@ -562,21 +568,23 @@ onBeforeUnmount(() => {
   gap: 4px;
   overflow: auto;
   flex-wrap: wrap;
-  background: #0a1c2ba6;
-  border-top: 1px solid #405462;
+  background: rgba(8, 24, 38, 0.72);
+  border-top: 1px solid rgba(114, 152, 174, 0.28);
   padding: 7px 10px;
 }
 .strip button {
   flex: 1;
   white-space: nowrap;
-  padding: 5px 6px;
-  color: #b3c9d8;
-  background: none;
+  padding: 5px 8px;
+  color: #b4cbd9;
+  background: transparent;
   border-color: transparent;
 }
 .strip button.cur {
-  background: #21695e;
-  color: #fff;
+  background: #0d7a67;
+  border-color: rgba(110, 240, 200, 0.45);
+  color: #ffffff;
+  font-weight: 600;
 }
 .big .strip {
   justify-content: center;

@@ -17,13 +17,14 @@ defineProps<{ id: string; index: Map<string, string[]>; title: string }>()
 
 <style scoped>
 .drawing-checks {
-  margin: 8px 0;
+  margin: 10px 0 2px;
   padding: 9px 12px;
-  border-left: 3px solid #daa03c;
-  background: #fff8e9;
-  border-radius: 4px;
+  border: 1px solid #f0d79e;
+  border-left: 3px solid #d99726;
+  background: var(--amber-bg, #fff5df);
+  border-radius: 6px;
   color: #644312;
-  font-size: 13px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 strong {

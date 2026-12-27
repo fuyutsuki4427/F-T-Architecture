@@ -30,7 +30,10 @@ const original = typeof p.resource === 'string' ? p.resource : p.resource.id
 const oldTag = vehicle ? p.platforms.vehicle(original) : (p.platforms.overrides.get(original) ?? 'auto')
 const id = ref(original),
   platformId = ref(oldTag)
-const version = ref(currentVersion(vehicle?.version || ''))
+const oldVersion = currentVersion(
+  vehicle ? vehicle.version : (p.state.partVersions.find((r) => r.id === original)?.version ?? ''),
+)
+const version = ref(oldVersion)
 const raw = ref(vehicle?.items.join('\n') || '')
 const review = ref(false),
   acknowledged = ref(false),
@@ -55,23 +58,20 @@ const tag = (value: string, key: string) =>
   value === 'auto' ? '按前缀 · ' + p.platforms.title(p.platforms.auto(key)) : p.platforms.title(value)
 const problem = computed(() => {
   if (!valid(id.value)) return '编码或图号需以字母或数字开头，限 80 位，可含点、短横线和下划线。'
+  if (!version.value) return '请核实后选择当前版本。'
   if (vehicle) {
     if (renamed.value && p.state.boms.some((b) => b.id === id.value))
       return '此整机编码已存在，无法覆盖。'
-    if (!version.value) return '请核实原清单后选择当前版本。'
     if (!items.value.length || items.value.length > 500) return '总成清单须有 1～500 行。'
     const invalid = rows.value.find((r) => r.invalid)
     if (invalid) return '第 ' + invalid.row + ' 行不是纯图号，请检查。'
-    if (
-      version.value !== vehicle.version ||
-      JSON.stringify(vehicle.items) !== JSON.stringify(items.value)
-    )
-      return ''
+    if (JSON.stringify(vehicle.items) !== JSON.stringify(items.value)) return ''
   } else if (renamed.value) {
     if (p.state.boms.some((b) => b.items.includes(id.value)))
       return '新图号已在使用。如需换件，请修改对应整机的清单。'
     if (
       p.platforms.overrides.has(id.value) ||
+      p.state.partVersions.some((r) => r.id === id.value) ||
       p.state.partChecks.some((r) => r.id === id.value) ||
       decisions(id.value)
     )
@@ -79,7 +79,9 @@ const problem = computed(() => {
     if (code(original) !== code(id.value) && decisions(original))
       return '原图号有工程结论，不能跨分类转移。'
   }
-  return !renamed.value && oldTag === platformId.value ? '尚未修改任何内容。' : ''
+  return !renamed.value && oldTag === platformId.value && version.value === oldVersion
+    ? '尚未修改任何内容。'
+    : ''
 })
 function preview(show: boolean) {
   acknowledged.value = false
@@ -112,8 +114,7 @@ function save() {
     <div class="line">
       <span class="tag" :class="review ? 'amber' : 'green'">{{
         review ? '2 / 2　核对修改' : '1 / 2　编辑草稿'
-      }}</span
-      ><code>{{ original }}</code>
+      }}</span><code>{{ original }}</code>
     </div>
     <template v-if="!review">
       <p class="muted" v-if="vehicle">只修改这台整机。改编码会一并迁移历史记录。原方案保留快照。</p>
@@ -126,7 +127,7 @@ function save() {
           >{{ vehicle ? '整机唯一编码' : '总成图号'
           }}<input v-model.trim="id" maxlength="80" spellcheck="false"
         /></label>
-        <label v-if="vehicle"
+        <label
           >当前版本<select v-model="version">
             <option disabled value="">请选择</option>
             <option v-for="v in versions" :key="v">{{ v }}</option>
@@ -145,7 +146,9 @@ function save() {
         >总成清单 · {{ items.length }} 行（每行一个完整图号）
         <textarea v-model="raw" rows="10" class="mono" spellcheck="false"></textarea>
       </label>
-      <p v-else class="muted">分类随图号识别 · {{ category(id) }}</p>
+      <p v-else class="muted">
+        分类随图号识别 · {{ category(id) }}。同一图号共享总成版本，整机版本保持不变。
+      </p>
       <small>{{ problem || '下一步将显示修改前后的差异。' }}</small>
       <div class="actions">
         <button @click="emit('cancel')">取消</button>
@@ -156,11 +159,11 @@ function save() {
     </template>
     <template v-else>
       <div v-if="renamed" class="delta">
-        <b>{{ vehicle ? '整机编码' : '总成图号' }}</b
-        ><small>{{ original }} → {{ id }}</small>
+        <b>{{ vehicle ? '整机编码' : '总成图号' }}</b><small>{{ original }} → {{ id }}</small>
       </div>
-      <div v-if="vehicle && version !== vehicle.version" class="delta">
-        <b>当前版本</b><small>{{ vehicle.version || '原版本待核实' }} → {{ version }}</small>
+      <div v-if="version !== oldVersion" class="delta">
+        <b>{{ vehicle ? '整机' : '总成' }}当前版本</b
+        ><small>{{ oldVersion || '待核实' }} → {{ version }}</small>
       </div>
       <div v-if="platformId !== oldTag || (!vehicle && renamed)" class="delta">
         <b>平台</b><small>{{ tag(oldTag, original) }} → {{ tag(platformId, id) }}</small>
@@ -182,6 +185,9 @@ function save() {
         </div>
       </template>
       <template v-else>
+        <p v-if="version !== oldVersion" class="muted">
+          所有引用此图号的配置共享新版本，整机版本保持不变。
+        </p>
         <p v-if="renamed" class="notice">
           {{ category(original) }} → {{ category(id) }}。随图号转移 {{ notes }} 条检查事项和
           {{ decisions(original) }} 条工程结论。仅在确认是同一实物的图号更正时保存。

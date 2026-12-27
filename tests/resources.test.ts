@@ -11,7 +11,55 @@ const original = 'DM10311010000K',
 const first = { id: 'T01', version: 'S', items: [original, original, linked] }
 const second = { id: 'T02', version: 'A', items: [original, linked] }
 const edit = { ...first, original: first.id, confirmed: first.id, platformId: '', version: 'S转A' }
-const rename = { original, confirmed: original, id: corrected, affected: 2, platformId: 'auto' }
+const rename = {
+  original,
+  confirmed: original,
+  id: corrected,
+  affected: 2,
+  platformId: 'auto',
+  version: 'S',
+}
+
+test('one version per exact drawing, independent of vehicle statuses, imports and retirement', (t) => {
+  const s = new Store(':memory:', false)
+  t.after(() => s.db.close())
+  const write = (action: string, payload: unknown) => s.change(action, payload, s.rev())
+  write('import', first)
+  write('import', second)
+  assert.deepEqual(s.state().partVersions, [])
+  const update = { ...rename, id: original }
+  for (const version of ['', undefined, 'V1', 'S 转 A', 'a', null, 1])
+    assert.throws(() => write('editPart', { ...update, version }), /当前版本/)
+  assert.throws(() => write('editPart', { ...update, confirmed: '' }), /确认/)
+  assert.throws(() => write('editPart', { ...update, affected: 3 }), /引用范围/)
+  const rev = s.rev()
+  for (const version of ['S', 'S转A', 'A']) {
+    write('editPart', { ...update, version })
+    assert.deepEqual(s.state().partVersions, [{ id: original, version }])
+    assert.throws(() => write('editPart', { ...update, version }), /没有修改/)
+  }
+  assert.throws(() => s.change('editPart', update, rev), /已更新/)
+  assert.deepEqual(s.state().boms, [first, second])
+  for (const b of [first, second]) {
+    assert.equal(s.history(b.id).length, 0)
+    write('retire', b)
+  }
+  write('import', { ...second, items: [corrected] })
+  assert.throws(
+    () =>
+      write('editPart', {
+        ...rename,
+        original: corrected,
+        confirmed: corrected,
+        id: original,
+        affected: 1,
+      }),
+    /维护记录/,
+  )
+  write('import', first)
+  write('import', { ...first, version: 'S转A' })
+  assert.deepEqual(s.state().partVersions, [{ id: original, version: 'A' }])
+})
 
 test('only the three versions are writable, including on legacy databases', (t) => {
   const s = new Store(':memory:', false)
@@ -72,6 +120,7 @@ test('part correction updates every occurrence and related knowledge atomically 
   const write = (action: string, payload: unknown) => s.change(action, payload, s.rev())
   write('import', first)
   write('import', second)
+  write('editPart', { ...rename, id: original })
   write('bind', { type: 'part', keys: [original], platformId: '' })
   write('partChecks', { id: original, checks: ['核对支承'] })
   const decision = { left: linked, right: original, state: '条件匹配', note: '检查' }
@@ -100,6 +149,7 @@ test('part correction updates every occurrence and related knowledge atomically 
     ],
   )
   assert.deepEqual(after.partChecks, [{ id: corrected, checks: ['核对支承'] }])
+  assert.deepEqual(after.partVersions, [{ id: corrected, version: 'S' }])
   assert.deepEqual(after.bindings, [{ type: 'part', key: corrected, platformId: '' }])
   assert.deepEqual(after.decisions, [{ ...decision, right: corrected }])
   assert.deepEqual(after.plans, [plan])
@@ -112,6 +162,22 @@ test('demo upgrade updates unchanged fixtures only and never repeats', () => {
   let db = new Store(file, true)
   try {
     const [a, b] = db.state().boms
+    const ids = new Set(db.state().boms.flatMap((bom) => bom.items))
+    assert.equal(db.state().partVersions.length, ids.size)
+    assert.ok(db.state().partVersions.every((r) => ids.has(r.id) && r.version === 'A'))
+    const id = a.items[0]
+    db.change(
+      'editPart',
+      {
+        original: id,
+        id,
+        confirmed: id,
+        platformId: 'auto',
+        version: 'S转A',
+        affected: db.state().boms.filter((bom) => bom.items.includes(id)).length,
+      },
+      db.rev(),
+    )
     const legacy = { ...a, version: 'V1', frozen: '2026-01-01' }
     db.put('boms', a.id, legacy)
     db.put('boms', b.id, { ...legacy, id: b.id, items: [original] })
@@ -119,6 +185,7 @@ test('demo upgrade updates unchanged fixtures only and never repeats', () => {
     db.db.close()
     db = new Store(file, true)
     assert.deepEqual(db.read('boms', a.id), a)
+    assert.equal(db.read('partVersions', id).version, 'S转A')
     assert.equal(db.read('boms', b.id).version, 'V1')
     assert.deepEqual(db.history(a.id)[0].bom, legacy)
     const rev = db.rev()

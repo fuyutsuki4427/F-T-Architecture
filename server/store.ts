@@ -1,3 +1,6 @@
+import { emptyEngineering } from './engineering.ts'
+import { revise, correct } from './actions.ts'
+import { initParameters, machines } from './parameters.ts'
 import { randomUUID } from 'node:crypto'
 import { normalize, tagKey } from './platforms.ts'
 import type { Platform } from './platforms.ts'
@@ -106,6 +109,25 @@ export class Store {
         throw e
       }
     }
+    // Only synthetic drawings have a known initial version. Never infer it from a vehicle.
+    if (demo && !this.read('migration', 'partVersionsV1')) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const active = this.activeParts()
+        const seeds = new Set([...generate(), ...variants()].flatMap((b) => b.items))
+        for (const id of seeds) {
+          if (active.has(id) && !this.read('partVersions', id))
+            this.put('partVersions', id, { id, version: 'A' })
+        }
+        this.put('migration', 'partVersionsV1', { done: true })
+        if (info) db.exec('UPDATE meta SET rev=rev+1')
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    }
+    initParameters(this)
   }
   private snapshot(bom: Bom) {
     this.db
@@ -127,13 +149,13 @@ export class Store {
         .flatMap((r) => (JSON.parse(String(r.body)) as Bom).items),
     )
   }
-  private bind(type: 'vehicle' | 'part', key: string, platformId: string) {
+  bind(type: 'vehicle' | 'part', key: string, platformId: string) {
     const binding = type + ':' + key
     if ((platformId === 'auto' && type === 'part') || (type === 'vehicle' && platformId === '')) {
       this.db.prepare("DELETE FROM docs WHERE kind='bindings' AND key=?").run(binding)
     } else this.put('bindings', binding, { type, key, platformId: this.platform(platformId) })
   }
-  private saveTag(p: Platform) {
+  saveTag(p: Platform) {
     check(label(p.name, 80), '请填写平台名称')
     const name = normalize(p.name)
     check(
@@ -156,7 +178,14 @@ export class Store {
       const conflict = t.prefixes.find((v) => prefixes.includes(v))
       check(!conflict, conflict + ' 已归属「' + t.name + '」，请先解除原映射')
     }
+    if (p.id && this.read('platforms', id).name !== name)
+      this.db
+        .prepare(
+          "UPDATE parameters SET rev=rev+1 WHERE 'vehicle:'||name IN (SELECT key FROM docs WHERE kind='bindings' AND json_extract(body,'$.platformId')=?)",
+        )
+        .run(id)
     this.put('platforms', id, { id, name, prefixes })
+    return { id, name, prefixes }
   }
   put(kind: string, key: string, obj: unknown) {
     this.db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(kind, key, JSON.stringify(obj))
@@ -183,7 +212,9 @@ export class Store {
         .all(k)
         .map((r) => JSON.parse(String(r.body)))
     return {
+      engineering: this.read('engineering', 'main') ?? emptyEngineering(),
       resourceEditing: true,
+      parameters: machines(this),
       demo: this.demo,
       dict,
       rev: this.rev(),
@@ -193,16 +224,25 @@ export class Store {
       plans: all('plans').map((p) => ({ ...p, base: visible(p.base) })),
       rules: all('rules').map(withScope),
       partChecks: all('partChecks'),
+      partVersions: all('partVersions'),
       decisions: all('decisions'),
     }
   }
-  private editPart(p: { original: string; id: string; platformId: string; affected: number }) {
-    const { original, id, platformId } = p
+  private editPart(p: {
+    original: string
+    id: string
+    platformId: string
+    affected: number
+    version: string
+  }) {
+    const { original, id, platformId, version } = p
+    check(currentVersion(version), '总成当前版本仅允许 S、S转A、A')
     const state = this.state()
     const refs = state.boms.filter((b) => b.items.includes(original))
     check(refs.length > 0 && refs.length === p.affected, '图号引用范围已变化，请重新核对')
     const oldTag = this.read('bindings', 'part:' + original)?.platformId ?? 'auto'
-    check(id !== original || platformId !== oldTag, '没有修改内容')
+    const oldVersion = this.read('partVersions', original)?.version
+    check(id !== original || platformId !== oldTag || version !== oldVersion, '没有修改内容')
     if (id !== original) {
       check(
         !state.boms.some((b) => b.items.includes(id)),
@@ -211,6 +251,7 @@ export class Store {
       const involves = (r: Decision, key: string) => r.left === key || r.right === key
       check(
         !this.read('bindings', 'part:' + id) &&
+          !this.read('partVersions', id) &&
           !this.read('partChecks', id) &&
           !state.decisions.some((r) => involves(r, id)),
         '新图号已有维护记录，不能覆盖',
@@ -239,8 +280,11 @@ export class Store {
         this.remove('decisions', pair(r.left, r.right))
         this.put('decisions', pair(left, right), { ...r, left, right })
       }
+      this.put('engineering', 'main', correct(state.engineering, original, id))
       this.remove('bindings', 'part:' + original)
+      this.remove('partVersions', original)
     }
+    this.put('partVersions', id, { id, version })
     this.bind('part', id, platformId)
   }
   change(action: string, p: any, rev: number) {
@@ -248,7 +292,9 @@ export class Store {
     db.exec('BEGIN IMMEDIATE')
     try {
       check(rev === this.rev(), '数据已更新，请保留草稿并刷新后重试')
-      if (action === 'platform') {
+      if (action.startsWith('eng:'))
+        this.put('engineering', 'main', revise(this.state(), action.slice(4), p))
+      else if (action === 'platform') {
         this.saveTag(p)
       } else if (action === 'bind') {
         check(p.type === 'part' || p.type === 'vehicle')
@@ -270,6 +316,19 @@ export class Store {
         this.editPart(p)
       } else if (action === 'import' || action === 'retire' || action === 'editVehicle') {
         check(valid(p.id), '整机编码仅支持英文、数字、点、下划线和短横线')
+        check(!this.read('formerVehicle', p.id), '原编码已更正，请核实整机编码')
+        check(
+          !db
+            .prepare('SELECT 1 FROM parameters WHERE name=? COLLATE NOCASE AND name<>?')
+            .get(p.id, p.id),
+          '参数档案存在大小写冲突，请核实',
+        )
+        check(
+          !db
+            .prepare("SELECT 1 FROM docs WHERE kind='boms' AND key=? COLLATE NOCASE AND key<>?")
+            .get(p.id, p.id),
+          '与现有整机仅大小写不同，请核实',
+        )
         const editing = action === 'editVehicle'
         const original = editing ? p.original : p.id
         check(valid(original), '原整机编码无效')
@@ -280,6 +339,7 @@ export class Store {
           if (original !== p.id) {
             check(
               !this.read('boms', p.id) &&
+                !db.prepare('SELECT 1 FROM parameters WHERE name=?').get(p.id) &&
                 !this.read('bindings', 'vehicle:' + p.id) &&
                 !this.history(p.id).length,
               '整机编码已使用或已有历史，不能覆盖',
@@ -299,13 +359,22 @@ export class Store {
           db.prepare("DELETE FROM docs WHERE kind='boms' AND key=?").run(p.id)
         } else {
           check(list(p.items), '请检查清单，需包含 1～500 行有效图号')
+          const aliases = this.read('engineering', 'main')?.aliases
+          if (aliases)
+            check(
+              p.items.every((x: string) => !aliases['part:' + x] || prev?.items.includes(x)),
+              '导入内容包含已更正图号，请核实',
+            )
           check(currentVersion(p.version), '当前版本仅允许 S、S转A、A')
           if (original !== p.id) {
+            db.prepare('UPDATE parameters SET name=?,rev=rev+1 WHERE name=?').run(p.id, original)
+            this.put('engineering', 'main', correct(this.state().engineering, original, p.id, true))
+            this.put('formerVehicle', original, { id: p.id })
             this.remove('boms', original)
             this.remove('bindings', 'vehicle:' + original)
             db.prepare('UPDATE history SET id=? WHERE id=?').run(p.id, original)
           }
-          if ('platformId' in p) this.bind('vehicle', p.id, p.platformId)
+          if ('platformId' in p && (editing || p.platformId)) this.bind('vehicle', p.id, p.platformId)
           this.put('boms', p.id, { id: p.id, items: p.items, version: p.version })
         }
       } else if (action === 'plan') {
@@ -349,7 +418,12 @@ export class Store {
         check(
           valid(p.left) &&
             valid(p.right) &&
-            this.read('rules', pair(code(p.left), code(p.right))) &&
+            (this.read('rules', pair(code(p.left), code(p.right))) ||
+              this.state().engineering.rules.some(
+                (r) =>
+                  pair(r.a, r.b) === pair(code(p.left), code(p.right)) &&
+                  r.parts.every((x) => x === p.left || x === p.right),
+              )) &&
             label(p.note, 500) &&
             states.includes(p.state),
           '需选择已关联的两个图号，并填写结论依据',

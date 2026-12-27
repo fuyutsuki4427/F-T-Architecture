@@ -1,6 +1,14 @@
 import type { Platform, Binding } from './platforms.ts'
 export type Category = { code: string; name: string; module: string; note: string; groupName: string }
-export type Rule = { a: string; b: string; kind: string; check: string; preset?: boolean }
+export type Rule = {
+  a: string
+  b: string
+  kind: string
+  check: string
+  preset?: boolean
+  parts?: string[]
+  ruleId?: string
+}
 export type PartChecks = { id: string; checks: string[] }
 export type Decision = { left: string; right: string; state: string; note: string }
 export const versions = ['S', 'S转A', 'A']
@@ -8,6 +16,8 @@ export const currentVersion = (v: string) => (versions.includes(v) ? v : '')
 export type Bom = { id: string; version: string; items: string[] }
 export type Plan = { platformId?: string; name: string; base: Bom; items: string[]; focus: string }
 export type State = {
+  engineering: import('./engineering.ts').Engineering
+  parameters: import('./parameters.ts').Machine[]
   resourceEditing: boolean
   demo: boolean
   rev: number
@@ -18,6 +28,7 @@ export type State = {
   plans: Plan[]
   rules: Rule[]
   partChecks: PartChecks[]
+  partVersions: { id: string; version: string }[]
   decisions: Decision[]
 }
 
@@ -140,12 +151,14 @@ export function links(
     const options = (idx.byCode.get(r.target) || [])
       .filter((v) => counts.has(v))
       .sort((a, b) => counts.get(b)! - counts.get(a)!)
-    return (current.get(r.target) || ['']).map((id) => {
-      const record = decisions.find((d) => pair(d.left, d.right) === pair(id, source))
-      const n = counts.get(id) || 0
-      const status = record?.state || (!id ? '清单未列' : n ? '历史有搭配' : '暂无依据')
-      return { ...r, source, id, options, record, n, total: refs.length, status }
-    })
+    return (current.get(r.target) || [''])
+      .filter((id) => !r.parts?.length || (r.parts.includes(source) && r.parts.includes(id)))
+      .map((id) => {
+        const record = decisions.find((d) => pair(d.left, d.right) === pair(id, source))
+        const n = counts.get(id) || 0
+        const status = record?.state || (!id ? '清单未列' : n ? '历史有搭配' : '暂无依据')
+        return { ...r, source, id, options, record, n, total: refs.length, status }
+      })
   })
 }
 // Compare every edge touched by a change, even if it is no longer selected.
@@ -163,7 +176,7 @@ export function impacts(
   for (const d of changes)
     for (const source of unique(d.to.length ? d.to : d.from)) {
       for (const e of links(source, items, rules, idx, decisions)) {
-        const key = pair(source, e.id || e.target)
+        const key = pair(source, e.id || e.target) + (e.ruleId || '')
         if (seen.has(key)) continue
         seen.add(key)
         out.push(d.to.length ? e : { ...e, status: '源件移除', n: 0, record: undefined })
@@ -178,7 +191,11 @@ export function impacts(
 
 // All related positions must come from the same active BOM, including multiplicity.
 export function bundles(source: string, items: string[], rules: Rule[], idx: Index) {
-  const targets = applicable(code(source), items, rules).map((e) => e.target)
+  const targets = unique(
+    applicable(code(source), items, rules)
+      .filter((r) => !r.parts?.length || r.parts.includes(source))
+      .map((e) => e.target),
+  )
   const wanted = new Set([...targets, code(source)])
   const groups = new Map<string, Bom[]>()
   const signature = (a: string[]) =>

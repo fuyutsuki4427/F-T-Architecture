@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch, onMounted } from 'vue'
+import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   PanelsTopLeft,
   Tractor,
@@ -26,9 +26,16 @@ import {
   Trash2,
   Menu,
 } from 'lucide-vue-next'
+import { vehicleIndex, linkMatches, parameterSummary, type LinkFilter } from './vehicleQuery.ts'
+import { TableProperties, Plug, Route, ScanSearch, ChartColumn, NotebookTabs } from 'lucide-vue-next'
+import ParameterPanel from './ParameterPanel.vue'
+import Engineering from './Engineering.vue'
+import InterfaceCompare from './InterfaceCompare.vue'
+import { effective, notices } from '../server/engineering.ts'
 import Machine from './Machine.vue'
 import DrawingChecks from './DrawingChecks.vue'
 import ResourceEditor from './ResourceEditor.vue'
+import VersionBadge from './VersionBadge.vue'
 import PlatformPicker from './PlatformPicker.vue'
 import { Tags, Tag, Pencil } from 'lucide-vue-next'
 import { platformIndex, tagKey, prefixOf } from '../server/platforms.ts'
@@ -57,6 +64,8 @@ const d = computed(() => state.value!)
 const dict = computed(() => new Map(d.value.dict.map((x) => [x.code, x])))
 const idx = computed(() => indexBoms(d.value.boms))
 const checks = computed(() => new Map((d.value.partChecks ?? []).map((r) => [r.id, r.checks])))
+const partVersions = computed(() => new Map((d.value.partVersions ?? []).map((r) => [r.id, r.version])))
+const versionFilter = ref('*')
 const cat = (c: string) => dict.value.get(c)
 const name = (c: string) => cat(c)?.name || '未识别'
 const label = (id: string) => name(code(id))
@@ -69,6 +78,12 @@ const nav = [
   ['关联与知识', Workflow],
   ['清单导入', ClipboardPaste],
   ['平台标签', Tags],
+  ['整机参数库', TableProperties],
+  ['接口档案', Plug],
+  ['更改影响分析', Route],
+  ['关联发现', ScanSearch],
+  ['通用化分析', ChartColumn],
+  ['设计经验', NotebookTabs],
 ] as const
 const page = ref(0),
   dialog = ref(''),
@@ -123,6 +138,7 @@ async function saveResource(payload: { original: string; id: string; platformId:
   if (id !== original) {
     q.value = id
     libTag.value = '*'
+    versionFilter.value = '*'
     group.value = ''
     only.value = false
   }
@@ -135,14 +151,44 @@ function say(s: string) {
   clearTimeout(timeout)
   timeout = window.setTimeout(() => (toast.value = ''), 3800)
 }
+const libraryIds = ref<string[]>()
+const paramStatus = ref<LinkFilter>('all')
+const parameterVisit = ref(0)
+const parameterPanel = ref<InstanceType<typeof ParameterPanel>>()
+const entry = ref(''),
+  ack = ref(false)
+const modalEl = ref<HTMLElement>()
+let lastFocused: HTMLElement | null = null
 function pop(s = '') {
+  ack.value = false
+  const opening = !dialog.value && !!s
+  const closing = !!dialog.value && !s
+  if (opening && document.activeElement instanceof HTMLElement) lastFocused = document.activeElement
   dialog.value = s
   if (s === '选择参考整机') refTag.value = '*'
   key.value = ''
   error.value = ''
+  if (opening) nextTick(() => modalEl.value?.focus({ preventScroll: true }))
+  else if (closing) {
+    const target = lastFocused
+    lastFocused = null
+    nextTick(() => target?.focus({ preventScroll: true }))
+  }
 }
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  if (dialog.value) pop()
+  else if (mobile.value) mobile.value = false
+}
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown))
 function go(i: number) {
+  libraryIds.value = undefined
+  paramStatus.value = 'all'
+  if (i === 7) parameterVisit.value++
+  entry.value = ''
   libTag.value = '*'
+  versionFilter.value = '*'
   page.value = i
   q.value = ''
   group.value = ''
@@ -211,7 +257,9 @@ async function change(action: string, payload: unknown, keep = false) {
 }
 onMounted(async () => {
   try {
-    state.value = await request('/api/state')
+    const fresh = await request('/api/state')
+    if (!fresh.engineering) throw Error('请先重启本地服务，再刷新工作台')
+    state.value = fresh
     a.value = d.value.boms[0]?.id || ''
     b.value = d.value.boms[1]?.id || ''
     if (a.value) load(d.value.boms[0])
@@ -231,10 +279,10 @@ window.onbeforeunload = (e) => {
 }
 const find = (id: string) => d.value.boms.find((x) => x.id === id)
 const edges = computed(() =>
-  links(focus.value, items.value, d.value.rules, idx.value, d.value.decisions),
+  links(focus.value, items.value, currentRules.value, idx.value, d.value.decisions),
 )
 const effects = computed(() =>
-  impacts(base.value?.items || [], items.value, d.value.rules, idx.value, d.value.decisions),
+  impacts(base.value?.items || [], items.value, currentRules.value, idx.value, d.value.decisions),
 )
 const changes = computed(() => effects.value.changes)
 const changed = computed(() => changes.value.map((x) => x.c))
@@ -280,7 +328,11 @@ const candidates = computed(() => {
   )
 })
 const rowIndex = ref(-1)
-const swapRules = computed(() => applicable(code(target.value), items.value, d.value.rules))
+const swapRules = computed(() =>
+  applicable(code(target.value), items.value, currentRules.value).filter(
+    (r) => !r.parts?.length || r.parts.includes(target.value),
+  ),
+)
 function replace(id: string, i = items.value.indexOf(id)) {
   sourceScope.value = ''
   limit.value = 100
@@ -347,13 +399,32 @@ async function erasePlan(p: Plan) {
   if (confirm('删除方案 ' + p.name + '？')) await change('deletePlan', { name: p.name })
 }
 const exported = computed(() => items.value.join('\r\n'))
+const currentIds = computed(() =>
+  items.value.map((x) => d.value.engineering.aliases?.['part:' + x] ?? x),
+)
 const warningCount = computed(
   () =>
     d.value.decisions.filter(
-      (t) => t.state === '已知不匹配' && items.value.includes(t.left) && items.value.includes(t.right),
+      (t) =>
+        t.state === '已知不匹配' &&
+        currentIds.value.includes(t.left) &&
+        currentIds.value.includes(t.right),
     ).length,
 )
 async function copy() {
+  try {
+    const latest = await request('/api/state')
+    if (latest.rev !== d.value.rev) {
+      state.value = latest
+      ack.value = false
+      error.value = '资料有更新，已刷新提醒。请重新核对后复制。'
+      return
+    }
+  } catch {
+    error.value = '未能核对最新复核事项，请检查本地服务。'
+    return
+  }
+  if (warningCount.value || (warnings.value.length && !ack.value)) return
   try {
     await navigator.clipboard.writeText(exported.value)
     say('已复制 ' + items.value.length + ' 行纯图号')
@@ -364,20 +435,31 @@ async function copy() {
     error.value = '浏览器未允许复制，请按 Ctrl+C 复制已选文本。'
   }
 }
-const tableBoms = computed(() =>
-  d.value.boms.filter(
+const vehicles = computed(() => vehicleIndex(d.value.boms, d.value.parameters))
+const tableBoms = computed(() => {
+  const index = vehicles.value
+  const match = index.search(q.value)
+  const ids = libraryIds.value ? new Set(libraryIds.value) : undefined
+  return d.value.boms.filter(
     (r) =>
+      (!ids || ids.has(r.id)) &&
       (libTag.value === '*' || libTag.value === vehicleTag(r.id)) &&
-      (match(
-        r.id + ' ' + (example(r.id)?.title || '') + ' ' + r.version + ' ' + tagName(vehicleTag(r.id)),
-      ) ||
-        r.items.some((x) => match(x))),
-  ),
+      linkMatches(paramStatus.value, index.parameters.has(r.id)) &&
+      match(r.id, [example(r.id)?.title, tagName(vehicleTag(r.id))].join(' ')),
+  )
+})
+const linkedParameters = computed(() =>
+  tableBoms.value.map((b) => b.id).filter((id) => vehicles.value.parameters.has(id)),
 )
+function openRelated(i: number, ids?: string[]) {
+  go(i)
+  libraryIds.value = ids
+}
 const parts = computed(() =>
   [...idx.value.byId.keys()].filter(
     (x) =>
       (libTag.value === '*' || libTag.value === origin(x)) &&
+      (versionFilter.value === '*' || (partVersions.value.get(x) ?? '') === versionFilter.value) &&
       (!only.value || checks.value.has(x)) &&
       (matching(x) || match(tagName(origin(x))) || checks.value.get(x)?.some((s) => match(s))) &&
       (!group.value || mod(x) === group.value),
@@ -452,6 +534,13 @@ async function submit() {
     return
   }
   const f = form.value
+  if (
+    vehicleTag(f.id) &&
+    importTag.value &&
+    vehicleTag(f.id) !== importTag.value &&
+    !confirm('将同步修改整机参数与清单的所属平台，确认继续？')
+  )
+    return
   if (previous.value && !confirm('替换整机 ' + f.id + ' 当前的全部清单？请确认没有漏选行。')) return
   if (
     await change('import', {
@@ -512,7 +601,7 @@ const filteredRules = computed(() =>
 )
 
 const options = computed(() =>
-  bundles(focus.value, items.value, d.value.rules, idx.value)
+  bundles(focus.value, items.value, currentRules.value, idx.value)
     .map((t) => ({ ...t, refs: orderRefs(t.refs), local: sameCount(t.refs) }))
     .sort(
       (x, y) =>
@@ -526,7 +615,7 @@ const matched = computed(() => options.value.find((x) => x.exact))
 const pos = ref(0)
 const set = computed(() => options.value[pos.value])
 const checked = ref<string[]>([])
-const paths = computed(() => followPaths(changed.value, source.value, d.value.rules))
+const paths = computed(() => followPaths(changed.value, source.value, currentRules.value))
 function chooseSet(ev: Event) {
   pos.value = Number((ev.target as HTMLSelectElement).value)
   checked.value = []
@@ -683,14 +772,15 @@ const referenceList = computed(() =>
     ),
   ),
 )
-watch([libTag, q, group, page, only], () => {
+watch([libTag, q, group, page, only, versionFilter, paramStatus, libraryIds], () => {
   size.value = 60
   selectedRows.value = []
 })
 watch(
   () => form.value.id,
   (id, old) => {
-    if (!id || find(id) || find(old)) importTag.value = vehicleTag(id)
+    if (!id || find(id) || find(old) || vehicleTag(id) || vehicleTag(old))
+      importTag.value = vehicleTag(id)
   },
 )
 watch(importTag, () => (review.value = false))
@@ -722,42 +812,130 @@ function setPanelMode(mode: PanelMode) {
     say('浏览器无法保存三维总成显示设置，本次切换仍然有效。')
   }
 }
+watch(
+  () => state.value?.rev,
+  () => {
+    if (base.value && !planPinned.value)
+      targetTag.value = vehicleTag(
+        d.value.engineering.aliases?.['vehicle:' + base.value.id] ?? base.value.id,
+      )
+  },
+)
+const currentRules = computed(() => effective(d.value, targetTag.value, items.value))
+const messages = (arr: string[], archive = false) =>
+  notices(d.value, arr, targetTag.value, base.value?.id || '', archive)
+const warnings = computed(() => (state.value ? messages(items.value) : []))
+watch([items, targetTag, warnings], () => (ack.value = false))
+function preview(id: string, i: number) {
+  const arr = items.value.slice()
+  if (i < 0) arr.push(id)
+  else arr[i] = id
+  return arr
+}
+const partial = computed(() =>
+  items.value.map(
+    (id) =>
+      set.value?.eligible.find((r) => checked.value.includes(r.c) && r.from[0] === id)?.to[0] || id,
+  ),
+)
+function candidateChecks(id: string, arr: string[]) {
+  return applicable(code(id), arr, effective(d.value, targetTag.value, arr))
+    .filter((r) => r.ruleId && (!r.parts?.length || r.parts.includes(id)))
+    .map((r) => r.kind + ' · ' + r.check)
+}
+function enter(i: number, id: string) {
+  if (i === 7 && page.value === 7 && parameterPanel.value?.inspectVehicle(id)) {
+    pop()
+    return
+  }
+  go(i)
+  if (i === 7 && vehicles.value.parameters.has(id)) libraryIds.value = [id]
+  entry.value = id
+}
+async function engSave(action: string, p: unknown) {
+  const ok = await change('eng:' + action, p, true)
+  if (ok) say('已保存')
+  else alert(error.value)
+  return ok
+}
+async function sync() {
+  try {
+    state.value = await request('/api/state')
+  } catch {
+    error.value = '数据已保存，请刷新工作台'
+  }
+}
+function show(id: string, act = 'bom', other = '') {
+  const x = find(id)
+  if (act === 'compare' && x && find(other)) {
+    a.value = id
+    b.value = other
+    go(3)
+  } else if (x && act === 'plan') load(x)
+  else if (x) inspect(x)
+  else if (act === 'import' || d.value.parameters.some((m) => m.data.name === id)) {
+    if (form.value.raw && !confirm('清单导入有未保存内容，确认切换？')) return
+    form.value = { id, version: '', raw: '' }
+    importTag.value = vehicleTag(id)
+    go(5)
+  } else say('当前在产库没有此编码')
+}
 </script>
 <template>
   <div v-if="!state" class="empty">{{ failure || '正在读取本机资源库…' }}</div>
   <div v-else class="shell">
-    <aside :class="{ open: mobile }">
-      <div class="brand">
-        <svg viewBox="0 0 40 40" width="34" fill="none">
-          <path fill="#60d3b0" d="M2 4h37l-6 9H6zM15 16h10v17l-10 5z" />
-          <path fill="#36a79c" d="M28 16h6l-6 10zM7 16h5v10z" /></svg
-        >T-Architecture
+    <aside :class="{ open: mobile }" aria-label="主导航">
+      <div class="brand-row">
+        <div class="brand">
+          <svg viewBox="0 0 40 40" width="32" fill="none" aria-hidden="true">
+            <path fill="#60d3b0" d="M2 4h37l-6 9H6zM15 16h10v17l-10 5z" />
+            <path fill="#36a79c" d="M28 16h6l-6 10zM7 16h5v10z" /></svg
+          >T-Architecture
+        </div>
+        <button class="icon drawer-close" aria-label="关闭导航菜单" @click="mobile = false">
+          <X />
+        </button>
       </div>
       <div class="navlabel">设计与分析</div>
-      <template v-for="([title, icon], i) in nav" :key="i">
+      <template v-for="i in [0, 7, 1, 2, 3, 8, 9, 10, 11, 12, 4, 5, 6]" :key="i">
+        <div class="navlabel" v-if="i === 8">工程分析</div>
         <div class="navlabel" v-if="i === 4">数据维护</div>
-        <button class="nav" :class="{ active: page === i }" @click="go(i)">
-          <component :is="icon" />{{ title }}
+        <button
+          class="nav"
+          :class="{ active: page === i }"
+          :aria-current="page === i ? 'page' : undefined"
+          @click="go(i)"
+        >
+          <component :is="nav[i][1]" aria-hidden="true" />{{ nav[i][0] }}
         </button>
       </template>
       <div class="fill"></div>
       <div class="storage">
-        <Database />{{ d.demo ? '本机模拟库' : '本机正式库'
+        <Database aria-hidden="true" />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v0.6.0</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v1.0.1</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>
       <header>
-        <button class="icon hamburger" @click="mobile = true"><Menu /></button>整机设计 <ChevronRight />
+        <button
+          class="icon hamburger"
+          aria-label="打开导航菜单"
+          :aria-expanded="mobile"
+          @click="mobile = true"
+        >
+          <Menu /></button
+        >整机设计 <ChevronRight aria-hidden="true" />
         <strong>{{ nav[page][0] }}</strong><span class="fill"></span>
-        <span class="demo" v-if="d.demo"><ScanLine />模拟环境 · 仅供试用</span
+        <span class="demo" v-if="d.demo"><ScanLine aria-hidden="true" />模拟环境 · 仅供试用</span
         ><span class="tag green" v-else>正式数据</span>
-        <button class="sub" @click="pop('使用说明')"><BookOpen />使用说明</button>
+        <button class="sub" @click="pop('使用说明')">
+          <BookOpen aria-hidden="true" />使用说明
+        </button>
       </header>
-      <div class="content">
-        <div class="title">
+      <div class="content" :class="{ 'parameters-view': page === 7 }">
+        <div v-if="page !== 7" class="title">
           <h1>{{ page === 0 ? '整机方案工作台' : nav[page][0] }}</h1>
           <template v-if="page === 0"
             ><span v-if="dirty" class="tag amber">未保存</span><span class="fill"></span>
@@ -782,10 +960,32 @@ function setPanelMode(mode: PanelMode) {
           >
         </div>
         <div v-if="error && !dialog" class="notice">{{ error }}</div>
-        <div v-if="!d.resourceEditing" class="notice">
+        <div v-if="!d.resourceEditing || !d.partVersions" class="notice">
           当前服务版本较旧。请先保存方案，重启本地服务后刷新页面，再修改资源或导入清单。
         </div>
-        <template v-if="page === 0">
+        <ParameterPanel
+          ref="parameterPanel"
+          v-if="page === 7"
+          :key="parameterVisit"
+          :vehicle="entry"
+          :ids="libraryIds"
+          :state="d"
+          @sync="sync"
+          @show="show"
+          @resources="openRelated(1, $event)"
+        />
+        <Engineering
+          v-else-if="page >= 8"
+          :key="page + '-' + entry"
+          :section="page"
+          :initial="entry"
+          :state="d"
+          :save="engSave"
+          @view="show"
+          @open="enter"
+        />
+        <template v-else-if="page === 0">
+          <div v-for="m in warnings" class="notice">{{ m }}</div>
           <div v-if="!base" class="card empty">
             选择量产配置开始搭建方案 <button @click="go(1)">整机资源库</button
             ><button @click="go(5)">导入清单</button>
@@ -801,13 +1001,18 @@ function setPanelMode(mode: PanelMode) {
               </button>
               <span class="version">版本 {{ versionText(base.version) }}</span
               ><span class="tag amber" v-if="archived">基准已变化</span><span class="fill"></span>
-              <span
+              <span class="stat-chip"
                 >方案总成 <b>{{ items.length }}</b></span
-              ><span class="divider"></span
-              ><span
+              ><span class="stat-chip" :class="{ 'has-changes': changes.length > 0 }"
                 >已变更 <b>{{ changes.length }}</b></span
               >
-              <button class="icon" title="撤销上一次修改" @click="rollback" :disabled="!undo.length">
+              <button
+                class="icon"
+                title="撤销上一次修改"
+                aria-label="撤销上一次修改"
+                @click="rollback"
+                :disabled="!undo.length"
+              >
                 <Undo2 />
               </button>
             </div>
@@ -818,7 +1023,9 @@ function setPanelMode(mode: PanelMode) {
                     <h2><Layers />三维总成</h2>
                     <span class="fill"></span>
                     <div v-if="panelMode !== 'hidden'" class="legend">
-                      <i></i>当前总成 <i></i>直接关联 <i></i>已变更
+                      <span class="legend-item"><i class="swatch-active"></i>当前总成</span>
+                      <span class="legend-item"><i class="swatch-related"></i>直接关联</span>
+                      <span class="legend-item"><i class="swatch-changed"></i>已变更</span>
                     </div>
                     <div class="panel-modes" role="group" aria-label="三维总成显示方式">
                       <button
@@ -901,8 +1108,11 @@ function setPanelMode(mode: PanelMode) {
                         <tr
                           v-for="{ id, i } in display"
                           :key="i"
+                          tabindex="0"
                           :class="{ sel: id === focus }"
                           @click="select(id)"
+                          @keydown.enter.prevent="select(id)"
+                          @keydown.space.prevent="select(id)"
                         >
                           <td>
                             <code>{{ code(id) || '—' }}</code>
@@ -926,10 +1136,20 @@ function setPanelMode(mode: PanelMode) {
                 </div>
               </section>
               <section class="card side">
-                <div class="twotabs">
-                  <button :class="{ chosen: tab === '结构示意' }" @click="tab = '结构示意'">
+                <div class="twotabs" role="tablist" aria-label="右侧分析面板">
+                  <button
+                    role="tab"
+                    :aria-selected="tab === '结构示意'"
+                    :class="{ chosen: tab === '结构示意' }"
+                    @click="tab = '结构示意'"
+                  >
                     <Network />总成联动</button
-                  ><button :class="{ chosen: tab === '变更影响' }" @click="tab = '变更影响'">
+                  ><button
+                    role="tab"
+                    :aria-selected="tab === '变更影响'"
+                    :class="{ chosen: tab === '变更影响' }"
+                    @click="tab = '变更影响'"
+                  >
                     变更影响 <em>{{ changes.length }}</em>
                   </button>
                 </div>
@@ -947,13 +1167,17 @@ function setPanelMode(mode: PanelMode) {
                       ><button class="compact" @click="replace(focus)"><ArrowRightLeft />替换</button>
                     </div>
                     <DrawingChecks :id="focus" :index="checks" title="当前图号" />
-                    <button
-                      v-if="d.partChecks && idx.byId.has(focus)"
-                      class="link check-link"
-                      @click="editChecks(focus)"
-                    >
-                      <Pencil />{{ checks.has(focus) ? '编辑' : '添加' }}图号检查事项
-                    </button>
+                    <div class="focus-actions">
+                      <button class="link" @click="enter(8, focus)">接口档案</button>
+                      <button class="link" @click="enter(9, focus)">更改影响分析</button>
+                      <button
+                        v-if="d.partChecks && idx.byId.has(focus)"
+                        class="link check-link"
+                        @click="editChecks(focus)"
+                      >
+                        <Pencil />{{ checks.has(focus) ? '编辑' : '添加' }}图号检查事项
+                      </button>
+                    </div>
                   </div>
                   <div class="sourcebar">
                     <Tag />来源 · {{ tagName(origin(focus))
@@ -1095,6 +1319,9 @@ function setPanelMode(mode: PanelMode) {
         </section>
         <section v-else-if="page !== 5" class="card">
           <div class="tools wrap">
+            <button v-if="page === 1 && libraryIds" class="labelTag" @click="libraryIds = undefined">
+              来自整机参数库 · {{ libraryIds.length }} 台 <X />
+            </button>
             <template v-if="page === 3">
               <select
                 v-for="j in [0, 1]"
@@ -1116,7 +1343,7 @@ function setPanelMode(mode: PanelMode) {
                 v-model="q"
                 :placeholder="
                   page === 1
-                    ? '整机编码、版本或完整总成号'
+                    ? '整机编码、总成号、版本或参数关键词'
                     : page === 2
                       ? '搜索图号、分类、名称或检查事项'
                       : '搜索分类、名称或图号'
@@ -1134,9 +1361,29 @@ function setPanelMode(mode: PanelMode) {
             >
               批量标注 ({{ selectedRows.length }})
             </button>
+            <template v-if="page === 1">
+              <select v-model="paramStatus" aria-label="参数状态">
+                <option value="all">全部参数状态</option>
+                <option value="linked">已有参数</option>
+                <option value="missing">待补参数</option>
+              </select>
+              <button
+                class="link"
+                v-if="linkedParameters.length"
+                @click="openRelated(7, linkedParameters)"
+              >
+                查看对应参数 · {{ linkedParameters.length }} 台
+              </button>
+              <button class="link" v-else @click="go(7)">打开整机参数库</button>
+            </template>
             <select v-if="page === 2" v-model="group">
               <option value="">全部模块</option>
               <option v-for="m in unique(d.dict.map((v) => v.module))">{{ m }}</option>
+            </select>
+            <select v-if="page === 2" v-model="versionFilter" aria-label="总成版本筛选">
+              <option value="*">全部版本</option>
+              <option v-for="v in versions" :key="v">{{ v }}</option>
+              <option value="">待核实</option>
             </select>
             <label v-if="page === 2" class="checkbox">
               <input type="checkbox" v-model="only" />仅看有检查事项
@@ -1163,6 +1410,7 @@ function setPanelMode(mode: PanelMode) {
                   <th>所属平台</th>
                   <th>当前版本</th>
                   <th>总成行数</th>
+                  <th>整机参数</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -1182,17 +1430,16 @@ function setPanelMode(mode: PanelMode) {
                       <Tag />{{ tagName(vehicleTag(v.id)) }}
                     </button>
                   </td>
-                  <td>
-                    <span
-                      :class="[
-                        'tag',
-                        v.version === 'A' ? 'green' : currentVersion(v.version) ? 'blue' : 'amber',
-                      ]"
-                      :title="currentVersion(v.version) ? '' : '旧版本尚未核实，请点击修改选择当前版本'"
-                      >{{ versionText(v.version) }}</span
-                    >
-                  </td>
+                  <td><VersionBadge :version="v.version" /></td>
                   <td>{{ v.items.length }}</td>
+                  <td>
+                    <button class="link" @click.stop="enter(7, v.id)">
+                      {{ vehicles.parameters.has(v.id) ? '查看参数' : '补录参数' }}
+                    </button>
+                    <small v-if="vehicles.parameters.has(v.id)" class="parameter-brief">{{
+                      parameterSummary(vehicles.parameters.get(v.id))
+                    }}</small>
+                  </td>
                   <td>
                     <button class="link" @click.stop="load(v)">创建方案</button>　<button
                       class="link"
@@ -1211,7 +1458,10 @@ function setPanelMode(mode: PanelMode) {
                 </tr>
               </tbody>
             </table>
-            <table v-if="page === 2">
+            <div v-if="page === 1 && !tableBoms.length" class="empty">
+              没有符合条件的在产清单 <button @click="go(1)">清除筛选</button>
+            </div>
+            <table v-if="page === 2" class="parts-table">
               <thead>
                 <tr>
                   <th>
@@ -1224,6 +1474,7 @@ function setPanelMode(mode: PanelMode) {
                   </th>
                   <th>总成图号</th>
                   <th>来源平台</th>
+                  <th>当前版本</th>
                   <th>分类</th>
                   <th>一级部件</th>
                   <th>模块</th>
@@ -1248,6 +1499,7 @@ function setPanelMode(mode: PanelMode) {
                       <Tag />{{ tagName(origin(id)) }}
                     </button>
                   </td>
+                  <td><VersionBadge :version="partVersions.get(id)" /></td>
                   <td>{{ code(id) }}</td>
                   <td>{{ label(id) }}</td>
                   <td>{{ mod(id) }}</td>
@@ -1262,7 +1514,7 @@ function setPanelMode(mode: PanelMode) {
                   <td>
                     <button
                       class="resource-edit"
-                      :disabled="!d.resourceEditing"
+                      :disabled="!d.resourceEditing || !d.partVersions"
                       @click.stop="openResource(id)"
                     >
                       <Pencil />修改
@@ -1422,7 +1674,15 @@ function setPanelMode(mode: PanelMode) {
       </div>
     </main>
     <div v-if="dialog" class="overlay" @mousedown.self="pop()">
-      <section class="modal" role="dialog" aria-modal="true" :aria-label="dialog" @keydown.esc="pop()">
+      <section
+        ref="modalEl"
+        tabindex="-1"
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="dialog"
+        @keydown.esc="pop()"
+      >
         <div class="cardtitle">
           <h2>{{ dialog }}</h2>
           <span class="fill"></span><button class="icon" aria-label="关闭" @click="pop()"><X /></button>
@@ -1560,8 +1820,16 @@ function setPanelMode(mode: PanelMode) {
               共 {{ items.length }} 行 · 保留顺序与重复图号。无表头、无修订。未连接
               Teamcenter，不能确认修订状态及接口兼容性。
             </p>
+            <div class="notice" v-for="m in warnings">{{ m }}</div>
+            <label class="checkbox" v-if="warnings.length"
+              ><input type="checkbox" v-model="ack" />已知悉全部提醒，仅确认本次复制</label
+            >
             <textarea id="export" readonly rows="10" :value="exported"></textarea
-            ><button class="primary" @click="copy" :disabled="!!warningCount">
+            ><button
+              class="primary"
+              @click="copy"
+              :disabled="!!warningCount || (!!warnings.length && !ack)"
+            >
               <Copy />复制纯图号
             </button></template
           >
@@ -1572,8 +1840,8 @@ function setPanelMode(mode: PanelMode) {
             </div>
             <DrawingChecks v-if="target" :id="target" :index="checks" title="原件" />
             <details v-if="target && swapRules.length" class="swap-rules">
-              <summary>分类关联检查 · {{ swapRules.length }} 条</summary>
-              <p v-for="r in swapRules" :key="r.target">
+              <summary>关联检查 · {{ swapRules.length }} 条</summary>
+              <p v-for="r in swapRules" :key="r.ruleId || r.target">
                 <b>{{ r.target }} {{ name(r.target) }} · {{ r.kind }}</b>
                 <small>{{ r.check }}</small>
               </p>
@@ -1612,6 +1880,22 @@ function setPanelMode(mode: PanelMode) {
                   {{ idx.byId.get(id)?.length }} 个配置</small
                 >
                 <DrawingChecks :id="id" :index="checks" title="候选件" />
+                <div
+                  v-for="m in [
+                    ...messages(preview(id, rowIndex)),
+                    ...candidateChecks(id, preview(id, rowIndex)),
+                  ]"
+                  class="notice"
+                >
+                  {{ m }}
+                </div>
+                <InterfaceCompare :state="d" :original="target" :candidate="id" :items="items" />
+                <details
+                  v-if="messages(preview(id, rowIndex), true).some((x) => x.startsWith('案例档案'))"
+                >
+                  <summary>查阅相关案例</summary>
+                  <p v-for="m in messages(preview(id, rowIndex), true)">{{ m }}</p>
+                </details>
               </div>
               <button @click="apply(id)">{{ target ? '应用替换' : '添加' }}</button>
             </div>
@@ -1638,6 +1922,18 @@ function setPanelMode(mode: PanelMode) {
                 {{ x === picked.id ? '· 当前' : '' }}
               </option>
             </select>
+            <template v-if="other"
+              ><div
+                v-for="m in [
+                  ...messages(preview(other, items.indexOf(picked.id))),
+                  ...candidateChecks(other, preview(other, items.indexOf(picked.id))),
+                ]"
+                class="notice"
+              >
+                {{ m }}
+              </div>
+              <InterfaceCompare :state="d" :original="picked.id" :candidate="other" :items="items"
+            /></template>
             <DrawingChecks v-if="other !== picked.id" :id="other" :index="checks" title="候选关联件" />
             <div class="line">
               <p>
@@ -1670,8 +1966,12 @@ function setPanelMode(mode: PanelMode) {
               </button></template
             ></template
           >
-          <template v-if="dialog === '总成应用记录'">
+          <template v-if="dialog === '总成应用记录'"
+            ><div class="line">
+              <button v-for="i in [8, 9, 10, 12]" @click="enter(i, part)">{{ nav[i][0] }}</button>
+            </div>
             <h3>{{ part }} · {{ label(part) }}</h3>
+            <p>总成当前版本 <VersionBadge :version="partVersions.get(part)" /></p>
             <DrawingChecks :id="part" :index="checks" title="当前图号" />
             <button v-if="d.partChecks && idx.byId.has(part)" class="sub" @click="editChecks(part)">
               <Pencil />{{ checks.has(part) ? '编辑' : '添加' }}图号检查事项
@@ -1692,12 +1992,21 @@ function setPanelMode(mode: PanelMode) {
             </details></template
           >
           <template v-if="dialog === '整机明细' && detail">
-            <div class="line">
-              <b>{{ detail.id }}</b>版本 {{ versionText(detail.version)
-              }}<button class="labelTag" @click="beginBind('vehicle', [detail.id])">
-                <Tag />{{ tagName(vehicleTag(detail.id)) }}</button
-              ><span class="fill"></span><button class="primary" @click="load(detail)">创建方案</button>
+            <div class="line detail-head">
+              <b>{{ detail.id }}</b>
+              <VersionBadge :version="detail.version" />
+              <button class="labelTag" @click="beginBind('vehicle', [detail.id])">
+                <Tag />{{ tagName(vehicleTag(detail.id)) }}
+              </button>
+              <span class="fill"></span>
+              <button class="compact" @click="enter(7, detail.id)">
+                {{ vehicles.parameters.has(detail.id) ? '查看参数' : '补录参数' }}
+              </button>
+              <button class="primary" @click="load(detail)">创建方案</button>
             </div>
+            <p v-if="vehicles.parameters.has(detail.id)" class="parameter-brief">
+              整机参数 · {{ parameterSummary(vehicles.parameters.get(detail.id)) }}
+            </p>
             <details v-if="history.length">
               <summary>历史快照 · {{ history.length }}</summary>
               <div v-for="(h, i) in history" class="delta">
@@ -1805,6 +2114,18 @@ function setPanelMode(mode: PanelMode) {
                   />
                 </div>
                 <div class="line">
+                  <div v-for="m in messages(partial)" class="notice">{{ m }}</div>
+                  <template v-for="r in set.eligible.filter((x) => checked.includes(x.c))"
+                    ><InterfaceCompare
+                      :state="d"
+                      :original="r.from[0]"
+                      :candidate="r.to[0]"
+                      :items="partial"
+                    />
+                    <div v-for="m in candidateChecks(r.to[0], partial)" class="notice">
+                      {{ m }}
+                    </div></template
+                  >
                   <button @click="checked = set.eligible.map((r) => r.c)">全选可替换项</button
                   ><button class="primary" :disabled="!checked.length" @click="applySet">
                     应用 {{ checked.length }} 项变更
@@ -1833,6 +2154,9 @@ function setPanelMode(mode: PanelMode) {
               Esc 返回。三维模型仅按分类示意，不推断图号间的实际尺寸或干涉。
             </p>
             <h3>2　试换前桥</h3>
+            <p>
+              在「总成资源库」点击「修改」维护当前版本。相同图号共享版本，与整机版本独立。可筛选「待核实」查找尚未填写版本的图号。
+            </p>
             <p>
               在「总成资源库」或「总成联动」按完整图号维护设计检查事项。直接替换、选用关联件或整组替换时，先核对原件和候选件下方的事项。未填写事项的图号仍需自行核对。
             </p>

@@ -1,3 +1,4 @@
+import { parameterRequest } from './parameters.ts'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
@@ -60,6 +61,30 @@ const server = createServer(async (req, res) => {
           )[extname(file)] + '; charset=utf-8',
       })
       res.end(data)
+    } else if (req.method === 'POST' && path.startsWith('/api/parameters/')) {
+      const op = path.slice('/api/parameters/'.length)
+      if (
+        req.headers.origin !== origin ||
+        req.headers['content-type'] !==
+          (op === 'read' ? 'application/octet-stream' : 'application/json')
+      )
+        return reply(403, '请求来源或格式不符')
+      const chunks: Buffer[] = []
+      let length = 0
+      for await (const chunk of req) {
+        length += chunk.length
+        if (length > (op === 'read' ? 32 : 64) * 1024 * 1024)
+          return reply(413, '文件或批次太大，请分批导入')
+        chunks.push(chunk)
+      }
+      const bytes = Buffer.concat(chunks)
+      const result = parameterRequest(db, op, op === 'read' ? bytes : JSON.parse(bytes.toString()))
+      if (Buffer.isBuffer(result)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        })
+        res.end(result)
+      } else reply(200, result)
     } else if (req.method === 'POST' && path === '/api/change') {
       if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
         return reply(403, '请求来源或格式不符')

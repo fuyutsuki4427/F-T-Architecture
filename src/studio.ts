@@ -37,6 +37,19 @@ const shots = [
   v(-6, 2.5, -8),
   v(0, -10, 0.001),
 ]
+let glbBuffers: Promise<[ArrayBuffer, ArrayBuffer]> | undefined
+function fetchGlbs() {
+  if (!glbBuffers) {
+    glbBuffers = Promise.all([url, optionUrl].map((u) => fetch(u).then((r) => {
+      if (!r.ok) throw Error('模型读取失败: ' + r.status)
+      return r.arrayBuffer()
+    }))) as Promise<[ArrayBuffer, ArrayBuffer]>
+    glbBuffers.catch(() => {
+      glbBuffers = undefined
+    })
+  }
+  return glbBuffers
+}
 export function studio(
   canvas: HTMLCanvasElement,
   callbacks: {
@@ -384,7 +397,11 @@ export function studio(
       }
     })
   const loader = new GLTFLoader()
-  Promise.all([loader.loadAsync(url), loader.loadAsync(optionUrl)]).then(
+  fetchGlbs()
+    .then(([mainBuf, optBuf]) =>
+      Promise.all([loader.parseAsync(mainBuf.slice(0), ''), loader.parseAsync(optBuf.slice(0), '')]),
+    )
+    .then(
     (models) => {
       const gltf = models[0]
       gltf.scene.add(...models[1].scene.children)

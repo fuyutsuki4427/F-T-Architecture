@@ -95,11 +95,11 @@ test('v0.2 migration keeps legacy records intact and runs only once', () => {
     db = new Store(file, true)
     assert.deepEqual(db.state().plans, [plan])
     assert.deepEqual(db.state().boms[0], old)
-    assert.equal(db.state().bindings.length, 603)
+    assert.equal(db.state().bindings.filter((r) => db.read('boms', r.key)).length, 603)
     db.change('bind', { type: 'vehicle', keys: [old.id], platformId: '' }, db.rev())
     db.db.close()
     db = new Store(file, true)
-    assert.equal(db.state().bindings.length, 602)
+    assert.equal(db.state().bindings.filter((r) => db.read('boms', r.key)).length, 602)
     assert.deepEqual(db.state().plans, [plan])
   } finally {
     if (db.db.isOpen) db.db.close()

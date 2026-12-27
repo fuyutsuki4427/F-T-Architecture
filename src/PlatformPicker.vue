@@ -39,15 +39,28 @@ async function add() {
         <Plus v-if="!exact" />{{ exact ? '选用' : '新建并选用' }}
       </button>
     </div>
-    <div class="tagchoices">
-      <button v-if="!query" :class="{ on: value === '' }" @click="pick('')">未标注</button>
-      <button v-if="!query && allowAuto" :class="{ on: value === 'auto' }" @click="pick('auto')">
+    <div class="tagchoices" role="group" aria-label="可选平台列表">
+      <button
+        v-if="!query"
+        :class="{ on: value === '' }"
+        :aria-pressed="value === ''"
+        @click="pick('')"
+      >
+        未标注
+      </button>
+      <button
+        v-if="!query && allowAuto"
+        :class="{ on: value === 'auto' }"
+        :aria-pressed="value === 'auto'"
+        @click="pick('auto')"
+      >
         按前缀识别
       </button>
       <button
         v-for="t in matches"
         :key="t.id"
         :class="{ on: value === t.id }"
+        :aria-pressed="value === t.id"
         @click="pick(t.id)"
         :title="t.prefixes.join(' · ')"
       >
@@ -95,9 +108,9 @@ async function add() {
   height: 13px;
 }
 .tagchoices .on {
-  background: #e1f6ee;
-  color: #087964;
-  border-color: #44a38d;
+  background: var(--green-soft, #e6f5f1);
+  color: var(--green, #087964);
+  border-color: var(--green-border, #a7d9cd);
   font-weight: 600;
 }
 </style>

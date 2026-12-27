@@ -1,13 +1,14 @@
 {
   "name": "t-architecture",
-  "version": "0.6.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24.14"
   },
   "scripts": {
-    "build": "vue-tsc --noEmit && vite build",
+    "calculator": "cargo build --release --locked --manifest-path calculator/Cargo.toml --target-dir calculator/target",
+    "build": "npm run calculator && vue-tsc --noEmit && vite build",
     "start": "node server/main.ts",
     "test": "node --test tests/*.test.ts"
   },
