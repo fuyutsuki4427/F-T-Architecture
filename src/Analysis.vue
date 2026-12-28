@@ -55,7 +55,9 @@ const choices = computed(() => {
   if (!a) return []
   const rows = Object.keys(a.parts).map((id) => ({ parts: [id], port: '', text: '总成 · ' + id }))
   for (const key of unique(
-    a.routes.filter((r) => r.ids.length > 1 && !r.cycle).map((r) => pair(r.ids.at(-1)!, r.ids.at(-2)!)),
+    a.routes
+      .filter((r) => r.ids.length > 1 && !r.cycle)
+      .map(({ ids }) => pair(ids[ids.length - 1], ids[ids.length - 2])),
   ))
     rows.push({ parts: key.split('|'), port: '', text: '配套 · ' + key.replace('|', ' ↔ ') })
   for (const p of a.ports)

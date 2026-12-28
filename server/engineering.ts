@@ -102,7 +102,7 @@ export function trace(s: State, source: string, expanded: string[][] = []) {
     const rules = effective(s, platform, b.items)
     const visit = (ids: string[], checks: string[]) => {
       const k = ids.join('|'),
-        last = ids.at(-1)!
+        last = ids[ids.length - 1]!
       const cycle = ids.indexOf(last) < ids.length - 1
       const row = map.get(k) ?? { ids, refs: [] as string[], checks: [] as string[], cycle }
       row.refs.push(b.id)
@@ -136,7 +136,7 @@ export function notices(
 ) {
   const e = s.engineering
   items = items.map((x) =>
-    e.aliases && Object.hasOwn(e.aliases, 'part:' + x) ? e.aliases['part:' + x] : x,
+    e.aliases && Object.prototype.hasOwnProperty.call(e.aliases, 'part:' + x) ? e.aliases['part:' + x] : x,
   )
   vehicle = e.aliases?.['vehicle:' + vehicle] ?? vehicle
   const rows = e.alerts

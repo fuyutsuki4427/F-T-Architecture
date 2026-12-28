@@ -32,13 +32,13 @@ export function platformIndex(state: Pick<State, 'platforms' | 'bindings'>, idx:
   const rank = (id: string, target: string) =>
     !target ? 0 : origin(id) === target ? 0 : uses(id, target) ? 1 : origin(id) ? 2 : 3
   const sortParts = (ids: string[], target: string) =>
-    ids.toSorted((a, b) => rank(a, target) - rank(b, target) || uses(b, target) - uses(a, target))
+    [...ids].sort((a, b) => rank(a, target) - rank(b, target) || uses(b, target) - uses(a, target))
   const sameCount = (refs: Bom[], target: string) =>
     target ? refs.filter((b) => vehicle(b.id) === target).length : 0
   const orderRefs = (refs: Bom[], target: string) =>
     !target
       ? refs
-      : refs.toSorted((a, b) => Number(vehicle(b.id) === target) - Number(vehicle(a.id) === target))
+      : [...refs].sort((a, b) => Number(vehicle(b.id) === target) - Number(vehicle(a.id) === target))
   return {
     vehicle,
     origin,

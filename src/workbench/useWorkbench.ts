@@ -558,7 +558,7 @@ export function createWorkbench() {
       .map((c) => {
         const x = l.get(c) || [],
           y = r.get(c) || []
-        return { c, x, y, equal: x.toSorted().join('|') === y.toSorted().join('|') }
+        return { c, x, y, equal: [...x].sort().join('|') === [...y].sort().join('|') }
       })
       .filter((t) => (!only.value || !t.equal) && match([t.c, name(t.c), ...t.x, ...t.y].join(' ')))
   })

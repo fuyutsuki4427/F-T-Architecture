@@ -84,7 +84,7 @@ export function libraryRows(fields: Field[], hasUnsplitTires: boolean) {
   for (const [system, section, keys] of sections) {
     const rows = keys.flatMap((key) => selected.get(key) ?? [])
     if (!rows.length) continue
-    let group = systems.at(-1)
+    let group = systems[systems.length - 1]
     if (!system || group?.name !== system) {
       group = { key: system || keys[0], name: system, sections: [] }
       systems.push(group)

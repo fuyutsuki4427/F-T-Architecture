@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { parse, bundles, links, impacts, followPaths, indexBoms, diff, code } from '../server/domain.ts'
 import { generate, initial } from '../server/fixtures.ts'
 import { Store } from '../server/store.ts'
+import { platformIndex } from '../server/platforms.ts'
 const store = new Store(':memory:', true),
   s = store.state(),
   idx = indexBoms(s.boms),
@@ -11,6 +12,24 @@ const store = new Store(':memory:', true),
   swap = idx.byCode.get('311')![1]
 const newer = [swap, ...base.items.slice(1)]
 const mini = (id: string, items: string[]) => ({ id, items, version: 'S' })
+test('demo comparison and platform ordering work without Array.toSorted', (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'toSorted')!
+  t.after(() => { Object.defineProperty(Array.prototype, 'toSorted', descriptor) })
+  Reflect.deleteProperty(Array.prototype, 'toSorted')
+  const platforms = platformIndex(s, idx)
+  const target = platforms.vehicle(base.id)
+  assert.ok(target)
+  const ids = idx.byCode.get('311')!
+  const refs = idx.byId.get(item)!
+  const original = [...ids]
+  const originalRefs = [...refs]
+  assert.deepEqual(diff(base.items, [...base.items].reverse()), [])
+  assert.deepEqual(diff([ids[1], ids[0], ids[0]], [ids[0], ids[1]])[0].from, [ids[1], ids[0], ids[0]])
+  assert.notEqual(platforms.sortParts(ids, target), ids)
+  assert.notEqual(platforms.orderRefs(refs, target), refs)
+  assert.deepEqual(ids, original)
+  assert.deepEqual(refs, originalRefs)
+})
 test('600 original configurations plus three examples, all classified', () => {
   assert.equal(new Set(s.boms.map((b) => b.items.join('|'))).size, 603)
   assert.equal(s.boms.filter((b) => b.items.length === 40).length, 600)

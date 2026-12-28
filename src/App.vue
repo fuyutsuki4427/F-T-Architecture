@@ -93,7 +93,7 @@ const {
         <Database aria-hidden="true" />{{ d.demo ? '本机模拟库' : '本机正式库'
         }}<small>{{ d.boms.length }} 个整机配置 · {{ idx.byId.size }} 个总成</small>
       </div>
-      <div class="ver"><i></i> 本地服务已连接 <span>v1.0.1</span></div>
+      <div class="ver"><i></i> 本地服务已连接 <span>v1.0.2</span></div>
     </aside>
     <div class="shade" v-if="mobile" @click="mobile = false"></div>
     <main>

@@ -84,7 +84,7 @@ export function diff(a: string[], b: string[]) {
     .flatMap((c) => {
       const from = x.get(c) || [],
         to = y.get(c) || []
-      if (from.toSorted().join('|') === to.toSorted().join('|')) return []
+      if ([...from].sort().join('|') === [...to].sort().join('|')) return []
       return [{ c, from, to, kind: !from.length ? '新增' : !to.length ? '移除' : '变更' }]
     })
 }

@@ -55,7 +55,7 @@ const detail = computed(() =>
   [...parts.value.byCode]
     .filter(([c]) => !p.category || p.category === c)
     .map(([c, arr]) => {
-      const list = arr.toSorted((a, b) => count(b) - count(a)),
+      const list = [...arr].sort((a, b) => count(b) - count(a)),
         uses = unique(list.flatMap((x) => refs(x).map((b) => b.id))).length
       return {
         c,
