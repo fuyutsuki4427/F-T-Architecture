@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   Sparkles,
@@ -21,6 +22,7 @@ const {
   dict,
   name,
   busy,
+  pop,
   form,
   previous,
   delta,
@@ -40,6 +42,7 @@ const {
   setDefaultPartVersion,
   setPartVersionOverride,
   setPartPlatformOverride,
+  setPartCategoryOverride,
   updateGuideLine,
   removeGuideLine,
   applyAllQuickFixes,
@@ -86,6 +89,21 @@ function handleGuideInput(key: number, value: string) {
   pinRow(key)
   updateGuideLine(key, value)
 }
+
+function handleCategorySelect(key: number, partId: string, catCode: string) {
+  pinRow(key)
+  setPartCategoryOverride(partId, catCode)
+}
+
+const dictGroups = computed(() => {
+  const byModule = new Map<string, typeof d.value.dict>()
+  for (const c of d.value.dict) {
+    const arr = byModule.get(c.module) ?? []
+    arr.push(c)
+    byModule.set(c.module, arr)
+  }
+  return [...byModule.entries()].sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))
+})
 
 const filteredStep2Rows = computed(() => {
   const pinned = pinnedRowKeys.value
@@ -531,6 +549,9 @@ function relationLabel(resolvedPlatformId: string) {
         >
           <Check />全部待复核项确认保留 ({{ guideSummary.unconfirmedReviewCount }})
         </button>
+        <button type="button" @click="pop('总成分类库')">
+          <BookOpen />管理总成分类
+        </button>
       </div>
     </div>
 
@@ -579,9 +600,9 @@ function relationLabel(resolvedPlatformId: string) {
         <thead>
           <tr>
             <th style="width: 78px">行 / 状态</th>
-            <th style="min-width: 260px">总成图号（可手动修正）</th>
-            <th style="width: 140px">分类</th>
-            <th style="width: 185px">来源平台（可补全）</th>
+            <th style="min-width: 240px">总成图号（可手动修正）</th>
+            <th style="width: 195px">归属分类（未识别可指定）</th>
+            <th style="width: 175px">来源平台（可补全）</th>
             <th style="width: 175px">总成版本</th>
             <th style="width: 130px">操作</th>
           </tr>
@@ -648,8 +669,32 @@ function relationLabel(resolvedPlatformId: string) {
 
             <td>
               <template v-if="!r.invalid && !r.aliasTarget">
-                <div class="mono">{{ r.c || '—' }}</div>
-                <small :class="{ 'amber-note': !dict.has(r.c) }">{{ name(r.c) }}</small>
+                <template v-if="r.isAutoRecognized">
+                  <div class="mono">{{ r.c }}</div>
+                  <small>{{ name(r.c) }}</small>
+                </template>
+                <template v-else>
+                  <select
+                    class="guide-select"
+                    :value="r.isCategoryOverridden ? r.c : ''"
+                    :aria-label="'第 ' + r.row + ' 行手动指定总成分类'"
+                    @focus="pinRow(r.key)"
+                    @change="
+                      handleCategorySelect(r.key, r.id, ($event.target as HTMLSelectElement).value)
+                    "
+                  >
+                    <option value="">未识别（暂不指定）</option>
+                    <optgroup v-for="[modName, list] in dictGroups" :key="modName" :label="modName">
+                      <option v-for="c in list" :key="c.code" :value="c.code">
+                        {{ c.code }} · {{ c.name }}
+                      </option>
+                    </optgroup>
+                  </select>
+                  <small v-if="r.isCategoryOverridden" class="green-text">
+                    已手动指定 · {{ r.c }} {{ name(r.c) }}
+                  </small>
+                  <small v-else class="amber-note">未识别 · 可选择库内总成</small>
+                </template>
               </template>
               <span v-else class="muted">—</span>
             </td>
@@ -759,6 +804,9 @@ function relationLabel(resolvedPlatformId: string) {
           <template v-if="guideSummary.platformOverrideCount">
             · 手动补全平台 {{ guideSummary.platformOverrideCount }} 项
           </template>
+          <template v-if="guideSummary.categoryOverrideCount">
+            · 手动指定分类 {{ guideSummary.categoryOverrideCount }} 项
+          </template>
         </span>
       </div>
       <button type="button" class="primary" :disabled="!canEnterStep3" @click="goImportStep(3)">
@@ -817,6 +865,9 @@ function relationLabel(resolvedPlatformId: string) {
         <span v-for="item in newAssemblyPreview" :key="item.id" class="new-chip">
           <code class="mono">{{ item.id }}</code>
           <VersionBadge :version="item.effectiveVersion" />
+          <small v-if="item.isCategoryOverridden">
+            {{ item.c }} {{ name(item.c) }}
+          </small>
           <small v-if="item.isPlatformOverridden">{{ tagName(item.resolvedPlatformId) }}</small>
         </span>
       </div>

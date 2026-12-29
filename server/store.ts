@@ -11,9 +11,10 @@ import type { Bom, Category, State, Rule } from './domain.ts'
 import { initStoreSchema } from './storeSchema.ts'
 import { applyStoreChange, assertPlatform, check, label } from './storeMutations.ts'
 
-const dict: Category[] = JSON.parse(
+const baseDict: Category[] = JSON.parse(
   readFileSync(new URL('../private/dictionary.json', import.meta.url), 'utf8'),
 ).rows.filter((d: Category) => d.code)
+const baseDictCodes = new Set(baseDict.map((d) => d.code))
 
 // Legacy rows predate the preset flag. Only apply variant filtering to unchanged built-ins.
 const defaults = new Map(initial.map((r) => [pair(r.a, r.b), r]))
@@ -80,6 +81,20 @@ export class Store {
   rev() {
     return Number(this.db.prepare('SELECT rev FROM meta').get()!.rev)
   }
+  isBaseCategory(code: string) {
+    return baseDictCodes.has(code)
+  }
+  dict(): Category[] {
+    const map = new Map<string, Category>(baseDict.map((d) => [d.code, { ...d }]))
+    for (const row of this.db.prepare("SELECT key FROM docs WHERE kind='dictDeleted'").all()) {
+      map.delete(String(row.key))
+    }
+    for (const row of this.db.prepare("SELECT body FROM docs WHERE kind='dict'").all()) {
+      const c = JSON.parse(String(row.body)) as Category
+      map.set(c.code, c)
+    }
+    return [...map.values()].sort((a, b) => a.code.localeCompare(b.code))
+  }
   state(): State {
     // Preserve unrecognized legacy values in storage until a user verifies the status.
     const visible = (b: Bom): Bom => ({ id: b.id, version: currentVersion(b.version), items: b.items })
@@ -93,7 +108,7 @@ export class Store {
       resourceEditing: true,
       parameters: machines(this),
       demo: this.demo,
-      dict,
+      dict: this.dict(),
       rev: this.rev(),
       boms: all('boms').map(visible),
       platforms: all('platforms').sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
@@ -102,10 +117,11 @@ export class Store {
       rules: all('rules').map(withScope),
       partChecks: all('partChecks'),
       partVersions: all('partVersions'),
+      partCategories: all('partCategories'),
       decisions: all('decisions'),
     }
   }
   change(action: string, p: any, rev: number) {
-    applyStoreChange(this, action, p, rev, dict)
+    applyStoreChange(this, action, p, rev, this.dict())
   }
 }

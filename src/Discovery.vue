@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { code } from '../server/domain.ts'
+import { categoryCode, categoryMap } from '../server/domain.ts'
 import type { Bom, State } from '../server/domain.ts'
 import { discover, ratio } from '../server/engineering.ts'
 
@@ -16,7 +16,9 @@ const p = defineProps<{
 const emit = defineEmits<{ view: [id: string] }>()
 
 const e = computed(() => p.state.engineering)
-const name = (id: string) => p.state.dict.find((x) => x.code === code(id))?.name || '待识别'
+const catMap = computed(() => categoryMap(p.state.partCategories))
+const partCode = (id: string) => categoryCode(id, catMap.value)
+const name = (id: string) => p.state.dict.find((x) => x.code === partCode(id))?.name || '待识别'
 
 const min = ref(5),
   other = ref(''),
@@ -28,11 +30,11 @@ const min = ref(5),
   check = ref('')
 
 const candidates = computed(() =>
-  discover(p.filtered, p.part, Math.max(1, min.value)).filter(
+  discover(p.filtered, p.part, Math.max(1, min.value), catMap.value).filter(
     (r) =>
       e.value.ignored.includes(r.key) === ignored.value &&
       (!other.value || r.b.includes(other.value)) &&
-      (!p.category || code(r.b) === p.category || code(r.a) === p.category),
+      (!p.category || partCode(r.b) === p.category || partCode(r.a) === p.category),
   ),
 )
 const row = computed(() => candidates.value.find((r) => r.key === selection.value))
@@ -106,7 +108,7 @@ function revoke(id: string) {
       </details>
       <p
         v-for="(r, ri) in [...state.rules, ...e.rules].filter(
-          (r) => [r.a, r.b].includes(code(row!.a)) && [r.a, r.b].includes(code(row!.b)),
+          (r) => [r.a, r.b].includes(partCode(row!.a)) && [r.a, r.b].includes(partCode(row!.b)),
         )"
         :key="ri"
       >
@@ -136,7 +138,7 @@ function revoke(id: string) {
               ? '应用于筛选平台内的两个分类，请先选择平台'
               : '所有平台的两个分类'
         }}
-        · {{ code(row.a) }} ↔ {{ code(row.b) }}
+        · {{ partCode(row.a) }} ↔ {{ partCode(row.b) }}
       </p>
     </article>
     <div class="eng-table">

@@ -4,8 +4,9 @@ import DrawingChecks from '../DrawingChecks.vue'
 import ResourceEditor from '../ResourceEditor.vue'
 import VersionBadge from '../VersionBadge.vue'
 import PlatformPicker from '../PlatformPicker.vue'
+import CategoryManager from './CategoryManager.vue'
 import { parameterSummary } from '../vehicleQuery.ts'
-import { code, diff } from '../../server/domain.ts'
+import { diff } from '../../server/domain.ts'
 import { prefixOf } from '../../server/platforms.ts'
 import { nav, versionText } from '../workbench/api.ts'
 import { useWorkbench } from '../workbench/useWorkbench.ts'
@@ -15,6 +16,8 @@ const {
   idx,
   checks,
   partVersions,
+  partCategories,
+  partCode,
   label,
   dialog,
   busy,
@@ -268,7 +271,7 @@ const {
       <div v-for="(h, i) in history" :key="h.stamp + i" class="delta">
         {{ h.bom.id }} · {{ h.bom.version || '—' }} · {{ h.stamp }} UTC
         <small
-          v-for="(ch, ci) in diff(h.bom.items, (i ? history[i - 1].bom : detail).items)"
+          v-for="(ch, ci) in diff(h.bom.items, (i ? history[i - 1].bom : detail).items, partCategories)"
           :key="ci"
           >{{ ch.kind }} {{ ch.from.join('、') }} → {{ ch.to.join('、') }}</small
         >
@@ -277,7 +280,7 @@ const {
     <table>
       <tbody>
         <tr v-for="(id, ri) in detail.items" :key="ri" @click="view(id)">
-          <td>{{ code(id) }}</td>
+          <td>{{ partCode(id) || '—' }}</td>
           <td>{{ label(id) }}</td>
           <td>
             {{ id
@@ -300,24 +303,9 @@ const {
     <p>双向生效。选择新的分类对将新增一条规则。</p>
     <button class="primary" @click="addRule" :disabled="busy">保存规则</button></template
   >
-  <template v-if="dialog === '分类字典'"
-    ><input v-model="key" placeholder="查找分类、名称或模块" />
-    <p>附录 A 转录 · {{ d.dict.length }} 个代号 · 待核实受控版本</p>
-    <table>
-      <tbody>
-        <tr
-          v-for="c in d.dict.filter((x) => match(x.code + x.name + x.module, key))"
-          :key="c.code"
-        >
-          <td>{{ c.module }}</td>
-          <td>{{ c.code }}</td>
-          <td>
-            {{ c.name }}<small>{{ c.note }}</small>
-          </td>
-        </tr>
-      </tbody>
-    </table></template
-  >
+  <template v-if="dialog === '分类字典' || dialog === '总成分类库'">
+    <CategoryManager />
+  </template>
   <template v-if="dialog === '使用说明'"
     ><h3>1　选择基准</h3>
     <p>

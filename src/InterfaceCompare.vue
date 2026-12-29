@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { State } from '../server/domain.ts'
-import { code } from '../server/domain.ts'
+import { categoryCode, categoryMap } from '../server/domain.ts'
 import { compareFields } from '../server/engineering.ts'
 const p = defineProps<{ state: State; original: string; candidate: string; items: string[] }>()
+const catMap = computed(() => categoryMap(p.state.partCategories))
 const rows = computed(() => {
   const e = p.state.engineering
   const spec = (id: string) => e.specs.find((s) => s.id === id)!
@@ -15,8 +16,8 @@ const rows = computed(() => {
         ? y.name === x.name
         : y.part !== x.part &&
           p.items.includes(y.part) &&
-          (!y.target || y.target === code(x.part)) &&
-          (!x.target || x.target === code(y.part)) &&
+          (!y.target || y.target === categoryCode(x.part, catMap.value)) &&
+          (!x.target || x.target === categoryCode(y.part, catMap.value)) &&
           (x.target || y.target || x.name === y.name),
     )
     return (others.length ? others : [undefined]).map((y) => {

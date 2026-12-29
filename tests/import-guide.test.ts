@@ -210,3 +210,78 @@ test('review confirmation invalidates automatically when another row creates a n
   assert.equal(afterEdit.rows[1].isReviewed, false)
   assert.equal(afterEdit.summary.unconfirmedReviewCount, 2)
 })
+
+test('unrecognized row clears 未识别 flag when manually assigned a library category and emits partCategories', () => {
+  const lines = [
+    { key: 1, text: 'DM10311010000K' },
+    { key: 2, text: 'EXT-AXLE-01' },
+  ]
+  const res = analyzeGuideLines({
+    lines,
+    dict,
+    activeParts: new Set(),
+    partVersions: new Map(),
+    partCategories: new Map(),
+    aliases: {},
+    previousItems: new Set(),
+    originFn: () => 'P1',
+    autoPlatformFn: () => 'P1',
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'EXT-AXLE-01': '312', DM10311010000K: '312' },
+    reviewedKeys: {},
+  })
+  assert.equal(res.rows[0].c, '311')
+  assert.equal(res.rows[0].isAutoRecognized, true)
+  assert.equal(res.rows[0].isCategoryOverridden, false)
+  assert.equal(res.rows[1].c, '312')
+  assert.equal(res.rows[1].isAutoRecognized, false)
+  assert.equal(res.rows[1].isCategoryOverridden, true)
+  assert.ok(!res.rows[1].flags.includes('未识别'))
+  assert.equal(res.summary.categoryOverrideCount, 1)
+
+  const payload = buildImportPayload({
+    id: 'TEST-CAT',
+    platformId: 'P1',
+    modelId: null,
+    version: 'A',
+    rows: res.rows,
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'EXT-AXLE-01': '312', DM10311010000K: '312' },
+  })
+  assert.deepEqual(payload.partCategories, { 'EXT-AXLE-01': '312' })
+
+  // CAT-003: if a draft-assigned category was deleted from dict, buildImportPayload drops it cleanly
+  const staleRes = analyzeGuideLines({
+    lines: [{ key: 1, text: 'EXT-AXLE-01' }],
+    dict,
+    activeParts: new Set(),
+    partVersions: new Map(),
+    partCategories: new Map(),
+    aliases: {},
+    previousItems: new Set(),
+    originFn: () => 'P1',
+    autoPlatformFn: () => 'P1',
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'EXT-AXLE-01': '988' },
+    reviewedKeys: {},
+  })
+  assert.equal(staleRes.rows[0].isCategoryOverridden, false)
+  const stalePayload = buildImportPayload({
+    id: 'TEST-STALE',
+    platformId: 'P1',
+    modelId: null,
+    version: 'A',
+    rows: staleRes.rows,
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'EXT-AXLE-01': '988' },
+  })
+  assert.equal('partCategories' in stalePayload, false)
+})

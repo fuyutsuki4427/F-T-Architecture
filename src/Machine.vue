@@ -2,6 +2,7 @@
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Expand, Shrink, RotateCcw, Tags, Box, Focus, PanelTopOpen } from 'lucide-vue-next'
 import { assemblies, views, pickKeys } from './assemblies'
+import { code } from '../server/domain.ts'
 import type { Pin, studio } from './studio'
 import MachineFlat from './MachineFlat.vue'
 const p = defineProps<{
@@ -13,7 +14,9 @@ const p = defineProps<{
   changed: string[]
   items: string[]
   focus: string
+  categoryOf?: (id: string) => string
 }>()
+const partCat = (id: string) => (p.categoryOf ? p.categoryOf(id) : code(id))
 const emit = defineEmits<{ select: [string]; choose: [string] }>()
 const canvas = ref<HTMLCanvasElement>(),
   ready = ref(false),
@@ -84,7 +87,7 @@ function switchTo(i: number) {
 }
 function locate(ev: Event) {
   const id = (ev.target as HTMLSelectElement).value,
-    c = id.slice(4, 7)
+    c = partCat(id)
   if (
     view.value === 0 &&
     !['451', '461', '452', '471', '477', '478', '455', '320', '340', '220'].includes(c)
@@ -193,8 +196,8 @@ onBeforeUnmount(() => {
       </select>
       <select class="locate" :title="focus" aria-label="选择总成定位" :value="p.focus" @change="locate">
         <option v-for="(id, i) in items" :key="i" :value="id">
-          {{ id.slice(4, 7) }} {{ short(id.slice(4, 7))
-          }}{{ available.filter((c) => c === id.slice(4, 7)).length > 1 ? ' · ' + id : '' }}
+          {{ partCat(id) || '—' }} {{ short(partCat(id))
+          }}{{ available.filter((c) => c === partCat(id)).length > 1 ? ' · ' + id : '' }}
         </option>
       </select>
       <span class="grow"></span>

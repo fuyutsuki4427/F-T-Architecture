@@ -11,7 +11,10 @@ export type GuideRow = {
   row: number
   raw: string
   id: string
+  autoCode: string
   c: string
+  isAutoRecognized: boolean
+  isCategoryOverridden: boolean
   empty: boolean
   invalid: boolean
   aliasTarget: string
@@ -43,6 +46,7 @@ export type GuideSummary = {
   newVersionCounts: Record<'A' | 'S' | 'S转A', number>
   customNewCount: number
   platformOverrideCount: number
+  categoryOverrideCount: number
   unlabeledCount: number
   quickFixCount: number
 }
@@ -103,6 +107,7 @@ export function analyzeGuideLines(params: {
   dict: Map<string, Category>
   activeParts: Set<string>
   partVersions: Map<string, string>
+  partCategories?: Map<string, string>
   aliases: Record<string, string>
   previousItems: Set<string>
   originFn: (id: string) => string
@@ -110,6 +115,7 @@ export function analyzeGuideLines(params: {
   defaultPartVersion: DefaultPartVersion
   partVersionOverrides: Record<string, string>
   partPlatformOverrides: Record<string, string>
+  partCategoryOverrides?: Record<string, string>
   reviewedKeys: Record<number, string>
 }): { rows: GuideRow[]; summary: GuideSummary } {
   const {
@@ -117,6 +123,7 @@ export function analyzeGuideLines(params: {
     dict,
     activeParts,
     partVersions,
+    partCategories = new Map<string, string>(),
     aliases,
     previousItems,
     originFn,
@@ -124,6 +131,7 @@ export function analyzeGuideLines(params: {
     defaultPartVersion,
     partVersionOverrides,
     partPlatformOverrides,
+    partCategoryOverrides = {},
     reviewedKeys,
   } = params
 
@@ -134,12 +142,27 @@ export function analyzeGuideLines(params: {
     const raw = line.text
     const id = raw.trim()
     const empty = !id
-    const c = empty ? '' : code(id)
+    const autoCode = empty ? '' : code(id)
     const invalid = empty || /[\t/\\\0]/.test(raw) || !valid(id)
     const likelyHeader = invalid && !empty && isLikelyHeader(raw)
     const suggestedId = invalid && !empty && !likelyHeader ? extractDrawingSuggestion(raw) : ''
     const aliasTarget =
       !invalid && aliases['part:' + id] && !previousItems.has(id) ? aliases['part:' + id] : ''
+    const isAutoRecognized = !invalid && !aliasTarget && dict.has(autoCode)
+    const hasCategoryOverride =
+      !invalid &&
+      !aliasTarget &&
+      !isAutoRecognized &&
+      Object.prototype.hasOwnProperty.call(partCategoryOverrides, id)
+    const manualCategory =
+      !invalid && !aliasTarget && !isAutoRecognized
+        ? hasCategoryOverride
+          ? partCategoryOverrides[id]
+          : (partCategories.get(id) ?? '')
+        : ''
+    const isCategoryOverridden =
+      !invalid && !aliasTarget && !isAutoRecognized && !!manualCategory && dict.has(manualCategory)
+    const c = isAutoRecognized ? autoCode : isCategoryOverridden ? manualCategory : autoCode
 
     const flags: string[] = []
     const blockingReasons: string[] = []
@@ -194,7 +217,7 @@ export function analyzeGuideLines(params: {
     if (!invalid && !aliasTarget) {
       if (!dict.has(c)) {
         flags.push('未识别')
-        reviewReasons.push('第 5–7 位分类码未在附录字典中，请核对图号或确认按表外分类保留')
+        reviewReasons.push('第 5–7 位分类码未在总成分类库中，请核对图号或手动指定库内总成分类')
       }
       if (!/^[A-Z0-9]{4}\d{5}0000K$/.test(id)) {
         flags.push('格式待核')
@@ -239,7 +262,10 @@ export function analyzeGuideLines(params: {
       row: rowNum,
       raw,
       id,
+      autoCode,
       c,
+      isAutoRecognized,
+      isCategoryOverridden,
       empty,
       invalid,
       aliasTarget,
@@ -271,6 +297,7 @@ export function analyzeGuideLines(params: {
   let existingCount = 0
   let customNewCount = 0
   let platformOverrideCount = 0
+  let categoryOverrideCount = 0
   let unlabeledCount = 0
   for (const r of uniqueValid.values()) {
     if (r.isNew) {
@@ -283,6 +310,7 @@ export function analyzeGuideLines(params: {
       existingCount++
     }
     if (r.isPlatformOverridden) platformOverrideCount++
+    if (r.isCategoryOverridden) categoryOverrideCount++
     if (!r.resolvedPlatformId) unlabeledCount++
   }
 
@@ -306,6 +334,7 @@ export function analyzeGuideLines(params: {
       newVersionCounts,
       customNewCount,
       platformOverrideCount,
+      categoryOverrideCount,
       unlabeledCount,
       quickFixCount,
     },
@@ -321,6 +350,7 @@ export function buildImportPayload(params: {
   defaultPartVersion: DefaultPartVersion
   partVersionOverrides: Record<string, string>
   partPlatformOverrides: Record<string, string>
+  partCategoryOverrides?: Record<string, string>
 }) {
   const {
     id,
@@ -331,12 +361,15 @@ export function buildImportPayload(params: {
     defaultPartVersion,
     partVersionOverrides,
     partPlatformOverrides,
+    partCategoryOverrides = {},
   } = params
   const items = rows.map((r) => r.id)
   const uniqueIds = new Set(items)
   const existingVersions = new Map<string, string>()
+  const rowById = new Map<string, GuideRow>()
   for (const r of rows) {
     if (!existingVersions.has(r.id)) existingVersions.set(r.id, r.existingVersion)
+    if (!rowById.has(r.id)) rowById.set(r.id, r)
   }
 
   const partVersions: Record<string, string> = {}
@@ -353,6 +386,18 @@ export function buildImportPayload(params: {
     }
   }
 
+  const partCategories: Record<string, string> = {}
+  for (const partId of uniqueIds) {
+    const row = rowById.get(partId)
+    if (!row || row.isAutoRecognized) continue
+    if (Object.prototype.hasOwnProperty.call(partCategoryOverrides, partId)) {
+      const val = partCategoryOverrides[partId]
+      if (val === '' || (row.isCategoryOverridden && row.c === val)) {
+        partCategories[partId] = val
+      }
+    }
+  }
+
   return {
     id,
     platformId,
@@ -362,5 +407,6 @@ export function buildImportPayload(params: {
     defaultPartVersion,
     ...(Object.keys(partVersions).length ? { partVersions } : {}),
     ...(Object.keys(partBindings).length ? { partBindings } : {}),
+    ...(Object.keys(partCategories).length ? { partCategories } : {}),
   }
 }

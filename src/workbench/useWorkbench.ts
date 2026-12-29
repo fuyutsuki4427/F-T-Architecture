@@ -14,6 +14,8 @@ import { vehicleIndex, linkMatches, type LinkFilter } from '../vehicleQuery.ts'
 import type ParameterPanel from '../ParameterPanel.vue'
 import { effective, notices } from '../../server/engineering.ts'
 import {
+  categoryCode,
+  categoryMap,
   code,
   parse,
   applicable,
@@ -51,15 +53,17 @@ export function createWorkbench() {
   const state = shallowRef<State>()
   const d = computed(() => state.value!)
   const dict = computed(() => new Map(d.value.dict.map((x) => [x.code, x])))
-  const idx = computed(() => indexBoms(d.value.boms))
+  const partCategories = computed(() => categoryMap(d.value.partCategories))
+  const partCode = (id: string) => categoryCode(id, partCategories.value)
+  const idx = computed(() => indexBoms(d.value.boms, partCategories.value))
   const checks = computed(() => new Map((d.value.partChecks ?? []).map((r) => [r.id, r.checks])))
   const partVersions = computed(() => new Map((d.value.partVersions ?? []).map((r) => [r.id, r.version])))
   const versionFilter = ref('*')
 
   const cat = (c: string) => dict.value.get(c)
   const name = (c: string) => cat(c)?.name || '未识别'
-  const label = (id: string) => name(code(id))
-  const mod = (id: string) => cat(code(id))?.module || '未识别'
+  const label = (id: string) => name(partCode(id))
+  const mod = (id: string) => cat(partCode(id))?.module || '未识别'
 
   const page = ref(0),
     dialog = ref(''),
@@ -262,7 +266,9 @@ export function createWorkbench() {
 
   function pin(c: string) {
     select(
-      code(focus.value) === c ? focus.value : items.value.find((v) => code(v) === c) || focus.value,
+      partCode(focus.value) === c
+        ? focus.value
+        : items.value.find((v) => partCode(v) === c) || focus.value,
     )
   }
 
@@ -286,7 +292,7 @@ export function createWorkbench() {
     undo.value = []
     focus.value =
       p?.focus ||
-      items.value.find((x) => code(x) === (example(bom.id)?.focus || '311')) ||
+      items.value.find((x) => partCode(x) === (example(bom.id)?.focus || '311')) ||
       items.value[0] ||
       ''
     tab.value = '结构示意'
@@ -330,10 +336,24 @@ export function createWorkbench() {
 
   const currentRules = computed(() => effective(d.value, targetTag.value, items.value))
   const edges = computed(() =>
-    links(focus.value, items.value, currentRules.value, idx.value, d.value.decisions),
+    links(
+      focus.value,
+      items.value,
+      currentRules.value,
+      idx.value,
+      d.value.decisions,
+      partCategories.value,
+    ),
   )
   const effects = computed(() =>
-    impacts(base.value?.items || [], items.value, currentRules.value, idx.value, d.value.decisions),
+    impacts(
+      base.value?.items || [],
+      items.value,
+      currentRules.value,
+      idx.value,
+      d.value.decisions,
+      partCategories.value,
+    ),
   )
   const changes = computed(() => effects.value.changes)
   const changed = computed(() => changes.value.map((x) => x.c))
@@ -350,7 +370,7 @@ export function createWorkbench() {
 
   const match = (s: string, query = q.value) => s.toUpperCase().includes(query.trim().toUpperCase())
   const matching = (id: string, s = q.value) =>
-    match(id + ' ' + mod(id) + ' ' + label(id) + ' ' + code(id), s)
+    match(id + ' ' + mod(id) + ' ' + label(id) + ' ' + partCode(id), s)
 
   const display = computed(() =>
     items.value
@@ -360,14 +380,16 @@ export function createWorkbench() {
           matching(id) &&
           (!group.value || mod(id) === group.value) &&
           (!planScope.value || relation(id) === planScope.value) &&
-          (!only.value || changed.value.includes(code(id))),
+          (!only.value || changed.value.includes(partCode(id))),
       ),
   )
-  const source = computed(() => items.value.map(code))
+  const source = computed(() => items.value.map(partCode))
   const modules = computed(() => unique(items.value.map(mod)))
   const candidates = computed(() => {
     const choices =
-      mode.value === 'add' ? [...idx.value.byId.keys()] : idx.value.byCode.get(code(target.value)) || []
+      mode.value === 'add'
+        ? [...idx.value.byId.keys()]
+        : idx.value.byCode.get(partCode(target.value)) || []
     return ordered(
       choices.filter(
         (id) =>
@@ -381,7 +403,7 @@ export function createWorkbench() {
   const rowIndex = ref(-1)
   const limit = ref(100)
   const swapRules = computed(() =>
-    applicable(code(target.value), items.value, currentRules.value).filter(
+    applicable(partCode(target.value), items.value, currentRules.value, partCategories.value).filter(
       (r) => !r.parts?.length || r.parts.includes(target.value),
     ),
   )
@@ -401,7 +423,7 @@ export function createWorkbench() {
       arr = items.value.slice()
     if (
       id &&
-      arr.some((v, j) => i !== j && code(v) === code(id)) &&
+      arr.some((v, j) => i !== j && partCode(v) === partCode(id)) &&
       !confirm('本方案包含同分类总成，仍保留多行吗？')
     )
       return
@@ -587,8 +609,8 @@ export function createWorkbench() {
   }
 
   const comp = computed(() => {
-    const l = grouped(find(a.value)?.items || []),
-      r = grouped(find(b.value)?.items || [])
+    const l = grouped(find(a.value)?.items || [], partCategories.value),
+      r = grouped(find(b.value)?.items || [], partCategories.value)
     return unique([...l.keys(), ...r.keys()])
       .sort()
       .map((c) => {
@@ -606,6 +628,7 @@ export function createWorkbench() {
   const defaultPartVersion = ref<DefaultPartVersion>('A')
   const partVersionOverrides = ref<Record<string, string>>({})
   const partPlatformOverrides = ref<Record<string, string>>({})
+  const partCategoryOverrides = ref<Record<string, string>>({})
   const reviewedKeys = ref<Record<number, string>>({})
   const guideLines = ref<GuideLine[]>([])
   let nextGuideKey = 1
@@ -626,6 +649,7 @@ export function createWorkbench() {
     defaultPartVersion.value = 'A'
     partVersionOverrides.value = {}
     partPlatformOverrides.value = {}
+    partCategoryOverrides.value = {}
     reviewedKeys.value = {}
     guideLines.value = []
     review.value = false
@@ -653,6 +677,7 @@ export function createWorkbench() {
       dict: dict.value,
       activeParts: activePartSet.value,
       partVersions: partVersions.value,
+      partCategories: partCategories.value,
       aliases: d.value.engineering?.aliases ?? {},
       previousItems: new Set(previous.value?.items ?? []),
       originFn: (id) => origin(id),
@@ -660,18 +685,25 @@ export function createWorkbench() {
       defaultPartVersion: defaultPartVersion.value,
       partVersionOverrides: partVersionOverrides.value,
       partPlatformOverrides: partPlatformOverrides.value,
+      partCategoryOverrides: partCategoryOverrides.value,
       reviewedKeys: reviewedKeys.value,
     }),
   )
   const guideRows = computed(() => guideAnalysis.value.rows)
   const guideSummary = computed(() => guideAnalysis.value.summary)
 
-  const delta = computed(() =>
-    diff(
+  const delta = computed(() => {
+    const mergedCats = new Map(partCategories.value)
+    for (const [partId, catCode] of Object.entries(partCategoryOverrides.value)) {
+      if (catCode && !dict.value.has(code(partId))) mergedCats.set(partId, catCode)
+      else if (catCode === '') mergedCats.delete(partId)
+    }
+    return diff(
       previous.value?.items || [],
       guideRows.value.filter((x) => !x.invalid && !x.aliasTarget).map((x) => x.id),
-    ),
-  )
+      mergedCats,
+    )
+  })
   const review = ref(false)
   watch(
     [() => form.value.id, () => form.value.version, () => form.value.modelId, importTag],
@@ -703,6 +735,14 @@ export function createWorkbench() {
     if (platformId === '__default__') delete next[partId]
     else next[partId] = platformId
     partPlatformOverrides.value = next
+  }
+
+  function setPartCategoryOverride(partId: string, catCode: string) {
+    const next = { ...partCategoryOverrides.value }
+    const existing = partCategories.value.get(partId) ?? ''
+    if (catCode === existing) delete next[partId]
+    else next[partId] = catCode
+    partCategoryOverrides.value = next
   }
 
   function updateGuideLine(key: number, text: string) {
@@ -830,6 +870,7 @@ export function createWorkbench() {
       defaultPartVersion: defaultPartVersion.value,
       partVersionOverrides: partVersionOverrides.value,
       partPlatformOverrides: partPlatformOverrides.value,
+      partCategoryOverrides: partCategoryOverrides.value,
     })
     if (await change('import', payload)) {
       const id = f.id
@@ -847,6 +888,36 @@ export function createWorkbench() {
     }
   }
 
+  async function saveCategory(payload: {
+    original?: string
+    code: string
+    name: string
+    module: string
+    groupName?: string
+    note?: string
+  }) {
+    if (await change('saveCategory', payload, true)) {
+      say(
+        payload.original
+          ? '已更新库内总成分类 ' + payload.code
+          : '已新增库内总成分类 ' + payload.code,
+      )
+      return true
+    }
+    return false
+  }
+  async function deleteCategory(catCode: string) {
+    if (await change('deleteCategory', { code: catCode }, true)) {
+      const next: Record<string, string> = {}
+      for (const [k, v] of Object.entries(partCategoryOverrides.value)) {
+        if (v !== catCode) next[k] = v
+      }
+      partCategoryOverrides.value = next
+      say('已删除库内总成分类 ' + catCode)
+      return true
+    }
+    return false
+  }
   function editRule(r?: Rule) {
     rule.value = r ? { ...r } : { a: '311', b: '', kind: '安装', check: '' }
     pop('编辑关联规则')
@@ -892,7 +963,7 @@ export function createWorkbench() {
   )
 
   const options = computed(() =>
-    bundles(focus.value, items.value, currentRules.value, idx.value)
+    bundles(focus.value, items.value, currentRules.value, idx.value, partCategories.value)
       .map((t) => ({ ...t, refs: orderRefs(t.refs), local: sameCount(t.refs) }))
       .sort(
         (x, y) =>
@@ -999,7 +1070,12 @@ export function createWorkbench() {
     ),
   )
   function candidateChecks(id: string, arr: string[]) {
-    return applicable(code(id), arr, effective(d.value, targetTag.value, arr))
+    return applicable(
+      partCode(id),
+      arr,
+      effective(d.value, targetTag.value, arr),
+      partCategories.value,
+    )
       .filter((r) => r.ruleId && (!r.parts?.length || r.parts.includes(id)))
       .map((r) => r.kind + ' · ' + r.check)
   }
@@ -1057,6 +1133,8 @@ export function createWorkbench() {
     idx,
     checks,
     partVersions,
+    partCategories,
+    partCode,
     versionFilter,
     name,
     label,
@@ -1165,6 +1243,7 @@ export function createWorkbench() {
     defaultPartVersion,
     partVersionOverrides,
     partPlatformOverrides,
+    partCategoryOverrides,
     reviewedKeys,
     vehicleIdError,
     guideRows,
@@ -1172,6 +1251,7 @@ export function createWorkbench() {
     setDefaultPartVersion,
     setPartVersionOverride,
     setPartPlatformOverride,
+    setPartCategoryOverride,
     updateGuideLine,
     removeGuideLine,
     applyAllQuickFixes,
@@ -1179,6 +1259,8 @@ export function createWorkbench() {
     toggleReviewed,
     confirmAllReviewRows,
     goImportStep,
+    saveCategory,
+    deleteCategory,
     editRule,
     addRule,
     decide,

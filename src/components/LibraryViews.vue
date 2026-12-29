@@ -2,7 +2,7 @@
 import { Search, ChevronRight, X, Tag, Pencil } from 'lucide-vue-next'
 import VersionBadge from '../VersionBadge.vue'
 import { parameterSummary } from '../vehicleQuery.ts'
-import { code, unique, versions } from '../../server/domain.ts'
+import { unique, versions } from '../../server/domain.ts'
 import { versionText } from '../workbench/api.ts'
 import { useWorkbench } from '../workbench/useWorkbench.ts'
 
@@ -11,6 +11,8 @@ const {
   idx,
   checks,
   partVersions,
+  partCategories,
+  partCode,
   versionFilter,
   name,
   label,
@@ -243,7 +245,10 @@ const {
               </button>
             </td>
             <td><VersionBadge :version="partVersions.get(id)" /></td>
-            <td>{{ code(id) }}</td>
+            <td>
+              <span class="mono">{{ partCode(id) || '—' }}</span>
+              <span v-if="partCategories.has(id)" class="tag blue manual-cat-tag">手动</span>
+            </td>
             <td>{{ label(id) }}</td>
             <td>{{ mod(id) }}</td>
             <td>

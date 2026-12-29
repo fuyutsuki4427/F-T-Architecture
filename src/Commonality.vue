@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { code, unique, indexBoms } from '../server/domain.ts'
+import { categoryCode, categoryMap, unique, indexBoms } from '../server/domain.ts'
 import type { Bom, State } from '../server/domain.ts'
 import { effective, reuse, ratio, overlap } from '../server/engineering.ts'
 
@@ -17,7 +17,9 @@ const p = defineProps<{
 const emit = defineEmits<{ view: [id: string]; open: [page: number, id: string] }>()
 
 const e = computed(() => p.state.engineering)
-const name = (id: string) => p.state.dict.find((x) => x.code === code(id))?.name || '待识别'
+const catMap = computed(() => categoryMap(p.state.partCategories))
+const partCode = (id: string) => categoryCode(id, catMap.value)
+const name = (id: string) => p.state.dict.find((x) => x.code === partCode(id))?.name || '待识别'
 
 const threshold = ref(3),
   drill = ref<string[]>([]),
@@ -41,12 +43,12 @@ const stats = computed(() =>
     p.state,
     p.sample.map((b) => ({
       ...b,
-      items: b.items.filter((x) => !p.category || code(x) === p.category),
+      items: b.items.filter((x) => !p.category || partCode(x) === p.category),
     })),
   ),
 )
 const groups = computed(() => stats.value.groups)
-const parts = computed(() => indexBoms(p.filtered))
+const parts = computed(() => indexBoms(p.filtered, catMap.value))
 const refs = (id: string) => parts.value.byId.get(id) || []
 const count = (id: string) => refs(id).length
 const mark = (id: string) => e.value.special.find((x) => x.part === id)
@@ -79,7 +81,7 @@ const machine = computed(() =>
     (id) =>
       p.sample
         .find((b) => b.id === id)
-        ?.items.filter((x) => !p.category || code(x) === p.category) || [],
+        ?.items.filter((x) => !p.category || partCode(x) === p.category) || [],
   ),
 )
 const joint = computed(() => overlap(machine.value[0], machine.value[1]))
@@ -94,15 +96,15 @@ function mates(id: string) {
     unique(
       refs(id).flatMap((b) => {
         const rules = effective(p.state, p.tags.get(b.id) || '', b.items).filter((r) =>
-          [r.a, r.b].includes(code(id)),
+          [r.a, r.b].includes(partCode(id)),
         )
         return b.items.filter(
           (x) =>
             x !== id &&
-            code(x) !== code(id) &&
+            partCode(x) !== partCode(id) &&
             rules.some(
               (r) =>
-                [r.a, r.b].includes(code(x)) &&
+                [r.a, r.b].includes(partCode(x)) &&
                 (!r.parts?.length || (r.parts.includes(id) && r.parts.includes(x))),
             ),
         )

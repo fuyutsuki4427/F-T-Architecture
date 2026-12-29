@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { trace, notices } from '../server/engineering.ts'
-import { unique, pair } from '../server/domain.ts'
+import { unique, pair, categoryCode, categoryMap } from '../server/domain.ts'
 import type { State } from '../server/domain.ts'
 const props = defineProps<{
   state: State
@@ -10,6 +10,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ view: [id: string] }>()
 const e = computed(() => props.state.engineering)
+const catMap = computed(() => categoryMap(props.state.partCategories))
 const focus = ref<string[]>([]),
   expanded = ref<string[][]>([]),
   note = ref(''),
@@ -210,7 +211,11 @@ const stamp = (date: string) => new Date(date).toLocaleString()
           class="tag amber"
           v-if="
             mode === '即时分析' &&
-            ports.some((p) => focus.includes(p.id) && (!p.target || p.target === r.ids[1]?.slice(4, 7)))
+            ports.some(
+              (p) =>
+                focus.includes(p.id) &&
+                (!p.target || p.target === categoryCode(r.ids[1] ?? '', catMap)),
+            )
           "
           >重点</span
         >

@@ -1,5 +1,5 @@
-import { code, pair, unique, indexBoms, applicable } from './domain.ts'
-import type { State, Rule, Bom } from './domain.ts'
+import { categoryCode, categoryMap, pair, unique, indexBoms, applicable } from './domain.ts'
+import type { State, Rule, Bom, CategoryMap } from './domain.ts'
 import { platformIndex } from './platforms.ts'
 export type Field = { name: string; unit: string; mate: string; value: string }
 export type Spec = {
@@ -96,6 +96,7 @@ export function trace(s: State, source: string, expanded: string[][] = []) {
     s.bindings.filter((b) => b.type === 'vehicle').map((b) => [b.key, b.platformId]),
   )
   const more = new Set(expanded.map((p) => p.join('|')))
+  const catMap = categoryMap(s.partCategories)
   for (const b of s.boms) {
     if (!b.items.includes(source)) continue
     const platform = byVehicle.get(b.id) || ''
@@ -109,11 +110,11 @@ export function trace(s: State, source: string, expanded: string[][] = []) {
       row.checks = unique([...row.checks, ...checks])
       map.set(k, row)
       if (cycle || (ids.length >= 3 && !more.has(k))) return
-      const edges = applicable(code(last), b.items, rules)
+      const edges = applicable(categoryCode(last, catMap), b.items, rules, catMap)
       for (const next of unique(b.items)) {
         const match = edges.filter(
           (r) =>
-            r.target === code(next) &&
+            r.target === categoryCode(next, catMap) &&
             (!r.parts?.length || (r.parts.includes(last) && r.parts.includes(next))),
         )
         if (match.length)
@@ -135,6 +136,7 @@ export function notices(
   includeArchive = false,
 ) {
   const e = s.engineering
+  const catMap = categoryMap(s.partCategories)
   items = items.map((x) =>
     e.aliases && Object.prototype.hasOwnProperty.call(e.aliases, 'part:' + x) ? e.aliases['part:' + x] : x,
   )
@@ -157,7 +159,7 @@ export function notices(
       !items.some(
         (i) =>
           c.parts.includes(i) ||
-          c.classes.includes(code(i)) ||
+          c.classes.includes(categoryCode(i, catMap)) ||
           e.ports.some((p) => p.part === i && c.ports.includes(p.id)),
       )
     )
@@ -172,16 +174,19 @@ export function notices(
   }
   return rows
 }
-export function discover(boms: Bom[], left: string, min: number) {
-  const idx = indexBoms(boms),
+export function discover(boms: Bom[], left: string, min: number, catMap?: CategoryMap) {
+  const idx = indexBoms(boms, catMap),
     rows: { a: string; b: string; n: number; x: number; y: number; key: string }[] = []
   for (const [a, refs] of idx.byId) {
     if ((left && a !== left) || refs.length < min) continue
     const counts = new Map<string, number>()
+    const catA = categoryCode(a, catMap)
     for (const r of refs)
-      for (const b of unique(r.items))
-        if ((left || a < b) && code(a) !== code(b) && code(a) && code(b))
+      for (const b of unique(r.items)) {
+        const catB = categoryCode(b, catMap)
+        if ((left || a < b) && catA !== catB && catA && catB)
           counts.set(b, (counts.get(b) || 0) + 1)
+      }
     for (const [b, n] of counts)
       if (n >= min) rows.push({ a, b, n, x: refs.length, y: idx.byId.get(b)!.length, key: pair(a, b) })
   }

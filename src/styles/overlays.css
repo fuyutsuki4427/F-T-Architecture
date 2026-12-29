@@ -155,7 +155,8 @@ summary {
   .workspace,
   .importgrid,
   .import-stepper,
-  .import-confirm-grid {
+  .import-confirm-grid,
+  .cat-form-grid {
     grid-template-columns: 1fr;
   }
   .content,

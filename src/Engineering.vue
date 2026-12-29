@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { code, indexBoms } from '../server/domain.ts'
+import { categoryCode, categoryMap, indexBoms } from '../server/domain.ts'
 import type { State } from '../server/domain.ts'
 import Ports from './Ports.vue'
 import Analysis from './Analysis.vue'
@@ -16,13 +16,15 @@ const p = defineProps<{
 }>()
 const emit = defineEmits<{ view: [id: string]; open: [page: number, id: string] }>()
 
-const index = computed(() => indexBoms(p.state.boms))
+const catMap = computed(() => categoryMap(p.state.partCategories))
+const partCode = (id: string) => categoryCode(id, catMap.value)
+const index = computed(() => indexBoms(p.state.boms, catMap.value))
 const ids = computed(() => [...index.value.byId.keys()].sort())
 const part = ref(
   p.initial ||
-    (p.section === 10 ? '' : ids.value.find((id) => code(id) === '311') || ids.value[0] || ''),
+    (p.section === 10 ? '' : ids.value.find((id) => partCode(id) === '311') || ids.value[0] || ''),
 )
-const name = (id: string) => p.state.dict.find((x) => x.code === code(id))?.name || '待识别'
+const name = (id: string) => p.state.dict.find((x) => x.code === partCode(id))?.name || '待识别'
 
 const platform = ref(''),
   category = ref(''),

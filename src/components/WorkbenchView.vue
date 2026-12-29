@@ -15,7 +15,7 @@ import {
 } from 'lucide-vue-next'
 import Machine from '../Machine.vue'
 import DrawingChecks from '../DrawingChecks.vue'
-import { code, unique } from '../../server/domain.ts'
+import { unique } from '../../server/domain.ts'
 import { panelModes, scopeChoices, statusClass, versionText } from '../workbench/api.ts'
 import { useWorkbench } from '../workbench/useWorkbench.ts'
 
@@ -23,6 +23,7 @@ const {
   d,
   idx,
   checks,
+  partCode,
   name,
   label,
   q,
@@ -141,12 +142,13 @@ const {
             <Machine
               :compact="panelMode === 'compact'"
               :reference="base.id"
-              :selected="code(focus)"
+              :selected="partCode(focus)"
               :available="source"
               :targets="edges.map((e) => e.target)"
               :changed="changed"
               :focus="focus"
               :items="items"
+              :category-of="partCode"
               @select="pin"
               @choose="select"
             />
@@ -203,11 +205,11 @@ const {
                   @keydown.space.prevent="select(id)"
                 >
                   <td>
-                    <code>{{ code(id) || '—' }}</code>
+                    <code>{{ partCode(id) || '—' }}</code>
                   </td>
                   <td>
                     {{ label(id) }}
-                    <span v-if="changed.includes(code(id))" class="tag amber">变更</span>
+                    <span v-if="changed.includes(partCode(id))" class="tag amber">变更</span>
                   </td>
                   <td class="mono">
                     {{ id
@@ -244,7 +246,7 @@ const {
         <template v-if="tab === '结构示意'">
           <div class="selected">
             <div class="line">
-              <span class="badge">{{ code(focus) || '?' }}</span><strong>{{
+              <span class="badge">{{ partCode(focus) || '?' }}</span><strong>{{
                 label(focus)
               }}</strong>
             </div>
@@ -326,7 +328,7 @@ const {
             </div>
             <div class="line">
               <small
-                >{{ tab === '变更影响' ? code(e.source) + ' → ' : '' }}{{ e.kind }} ·
+                >{{ tab === '变更影响' ? partCode(e.source) + ' → ' : '' }}{{ e.kind }} ·
                 {{ e.id || '未列出' }}</small
               ><span class="fill"></span><small>{{ e.n }} / {{ e.total }}</small
               ><ChevronRight />

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { revise, correct } from './actions.ts'
-import { code, pair, states, valid, currentVersion } from './domain.ts'
+import { categoryCode, categoryMap, code, pair, states, valid, currentVersion } from './domain.ts'
 import type { Bom, Category, Decision } from './domain.ts'
 import type { Store } from './store.ts'
 import { activeParts, snapshot } from './storeSchema.ts'
@@ -55,33 +55,67 @@ export function assertPlatform(store: Store, id: string) {
 
 export function editPartRecord(
   store: Store,
-  p: { original: string; id: string; platformId: string; affected: number; version: string },
+  p: {
+    original: string
+    id: string
+    platformId: string
+    affected: number
+    version: string
+    categoryCode?: string
+  },
+  dict: Category[],
 ) {
   const { original, id, platformId, version } = p
+  const hasCat = (c: string) => dict.some((d) => d.code === c)
   check(currentVersion(version), '总成当前版本仅允许 S、S转A、A')
   const state = store.state()
   const refs = state.boms.filter((b) => b.items.includes(original))
   check(refs.length > 0 && refs.length === p.affected, '图号引用范围已变化，请重新核对')
   const oldTag = store.read('bindings', 'part:' + original)?.platformId ?? 'auto'
   const oldVersion = store.read('partVersions', original)?.version
-  check(id !== original || platformId !== oldTag || version !== oldVersion, '没有修改内容')
+  const oldCategory = store.read('partCategories', original)?.code ?? ''
+  let nextCategory = oldCategory
+  if (p.categoryCode !== undefined) {
+    check(typeof p.categoryCode === 'string', '总成分类格式有误')
+    nextCategory = p.categoryCode
+    if (nextCategory !== '') {
+      check(hasCat(nextCategory), '指定的总成分类不存在，请先在总成分类库中新增')
+      check(!hasCat(code(id)), '该图号已按编号规则自动识别分类，无需手动指定')
+    }
+  } else if (id !== original && hasCat(code(id))) {
+    nextCategory = ''
+  }
+  const oldEffectiveCat = oldCategory || code(original)
+  const newEffectiveCat = nextCategory || code(id)
+  check(
+    id !== original ||
+      platformId !== oldTag ||
+      version !== oldVersion ||
+      nextCategory !== oldCategory,
+    '没有修改内容',
+  )
+  const involves = (r: Decision, key: string) => r.left === key || r.right === key
+  const records = state.decisions.filter((r) => involves(r, original))
+  check(
+    !records.length || oldEffectiveCat === newEffectiveCat,
+    '原图号有工程结论，不能跨分类转移，请在整机清单中修改',
+  )
+  const engRefs =
+    state.engineering.rules.some((r) => r.parts.includes(original)) ||
+    state.engineering.alerts.some((a) => !a.closed && a.parts.includes(original))
+  check(!engRefs || oldEffectiveCat === newEffectiveCat, '已有配套关系或复核事项，不能跨分类修改')
   if (id !== original) {
     check(
       !state.boms.some((b) => b.items.includes(id)),
       '新图号已在使用，不能合并。请在整机清单中逐台替换',
     )
-    const involves = (r: Decision, key: string) => r.left === key || r.right === key
     check(
       !store.read('bindings', 'part:' + id) &&
         !store.read('partVersions', id) &&
+        !store.read('partCategories', id) &&
         !store.read('partChecks', id) &&
         !state.decisions.some((r) => involves(r, id)),
       '新图号已有维护记录，不能覆盖',
-    )
-    const records = state.decisions.filter((r) => involves(r, original))
-    check(
-      !records.length || code(original) === code(id),
-      '原图号有工程结论，不能跨分类转移，请在整机清单中修改',
     )
     for (const ref of refs) {
       const bom: Bom = store.read('boms', ref.id)
@@ -102,15 +136,27 @@ export function editPartRecord(
       removeDoc(store.db, 'decisions', pair(r.left, r.right))
       store.put('decisions', pair(left, right), { ...r, left, right })
     }
-    store.put('engineering', 'main', correct(state.engineering, original, id))
+    store.put(
+      'engineering',
+      'main',
+      correct(state.engineering, original, id, false, oldEffectiveCat, newEffectiveCat),
+    )
     removeDoc(store.db, 'bindings', 'part:' + original)
     removeDoc(store.db, 'partVersions', original)
+    removeDoc(store.db, 'partCategories', original)
   }
   store.put('partVersions', id, { id, version })
   store.bind('part', id, platformId)
+  if (nextCategory) store.put('partCategories', id, { id, code: nextCategory })
+  else removeDoc(store.db, 'partCategories', id)
 }
 
-function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle', p: any) {
+function mutateVehicle(
+  store: Store,
+  action: 'import' | 'retire' | 'editVehicle',
+  p: any,
+  dict: Category[],
+) {
   const db = store.db
   check(valid(p.id), '整机编码仅支持英文、数字、点、下划线和短横线')
   check(!store.read('formerVehicle', p.id), '原编码已更正，请核实整机编码')
@@ -171,7 +217,9 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
   let defaultPartVersion = ''
   const partVersionMap = new Map<string, string>()
   const partBindingMap = new Map<string, string>()
+  const partCategoryMap = new Map<string, string>()
   if (action === 'import') {
+    const hasCat = (c: string) => dict.some((d) => d.code === c)
     const itemSet = new Set<string>(p.items)
     if (p.defaultPartVersion !== undefined) {
       check(
@@ -214,6 +262,38 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
         partBindingMap.set(partId, platformId)
       }
     }
+    if (p.partCategories !== undefined) {
+      check(
+        typeof p.partCategories === 'object' &&
+          p.partCategories !== null &&
+          !Array.isArray(p.partCategories),
+        '总成分类指定格式有误',
+      )
+      const currentState = store.state()
+      for (const [partId, rawCat] of Object.entries(p.partCategories)) {
+        check(itemSet.has(partId), '总成分类指定包含不在清单中的图号')
+        check(typeof rawCat === 'string', '总成分类指定格式有误')
+        const catCode = rawCat as string
+        if (catCode !== '') {
+          check(hasCat(catCode), '指定的总成分类不存在，请先在总成分类库中新增')
+          check(!hasCat(code(partId)), '该图号已按编号规则自动识别分类，无需手动指定')
+        }
+        const oldCat = store.read('partCategories', partId)?.code ?? ''
+        const oldEffective = oldCat || code(partId)
+        const newEffective = catCode || code(partId)
+        if (oldEffective !== newEffective) {
+          const hasDecision = currentState.decisions.some(
+            (r) => r.left === partId || r.right === partId,
+          )
+          check(!hasDecision, '该总成已有工程结论，不能跨分类修改')
+          const hasEngRef =
+            currentState.engineering.rules.some((r) => r.parts.includes(partId)) ||
+            currentState.engineering.alerts.some((a) => !a.closed && a.parts.includes(partId))
+          check(!hasEngRef, '该总成已有配套关系或复核事项，不能跨分类修改')
+        }
+        partCategoryMap.set(partId, catCode)
+      }
+    }
     activeBefore = activeParts(db)
   }
   if (original !== p.id) {
@@ -241,6 +321,10 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
       }
     }
     for (const [partId, platformId] of partBindingMap) store.bind('part', partId, platformId)
+    for (const [partId, catCode] of partCategoryMap) {
+      if (catCode) store.put('partCategories', partId, { id: partId, code: catCode })
+      else removeDoc(db, 'partCategories', partId)
+    }
   }
 }
 
@@ -286,14 +370,70 @@ export function applyStoreChange(
       )
       const modelId = validateModel(db, p.modelId)
       for (const code of new Set<string>(codes)) assignModel(db, code, modelId)
+    } else if (action === 'saveCategory') {
+      const catCode = typeof p?.code === 'string' ? p.code.trim() : ''
+      check(/^\d{3}$/.test(catCode), '分类代号必须遵守 3 位数字编号规则（000～999）')
+      check(label(p?.name, 80), '请填写 1～80 字的总成名称')
+      check(label(p?.module, 40), '请填写 1～40 字的所属模块')
+      const groupName = p?.groupName === undefined ? '' : p.groupName
+      const note = p?.note === undefined ? '' : p.note
+      check(
+        typeof groupName === 'string' && groupName.length <= 40 && !/[\r\n\0]/.test(groupName),
+        '分组名称最多 40 字且不能换行',
+      )
+      check(
+        typeof note === 'string' && note.length <= 200 && !/[\r\n\0]/.test(note),
+        '说明最多 200 字且不能换行',
+      )
+      if (p?.original) {
+        check(typeof p.original === 'string' && has(p.original), '要修改的分类代号不存在')
+        check(p.original === catCode, '分类编号规则不可更改；如需换用新代号，请新增分类')
+      } else {
+        check(!has(catCode), '该 3 位分类代号已存在，请直接修改或换用其他代号')
+        const existingManual = store.state().partCategories ?? []
+        const conflict = existingManual.find((r) => code(r.id) === catCode && r.code !== catCode)
+        check(
+          !conflict,
+          `图号 ${conflict?.id} 已手动指定为其他分类，与新增代号 ${catCode} 冲突，请先在总成资源库调整`,
+        )
+      }
+      removeDoc(db, 'dictDeleted', catCode)
+      store.put('dict', catCode, {
+        code: catCode,
+        name: p.name.trim(),
+        module: p.module.trim(),
+        groupName: groupName.trim(),
+        note: note.trim(),
+      })
+    } else if (action === 'deleteCategory') {
+      const catCode = typeof p?.code === 'string' ? p.code.trim() : ''
+      check(has(catCode), '要删除的分类代号不存在')
+      const state = store.state()
+      const catMap = categoryMap(state.partCategories)
+      const refBoms = state.boms.filter((b) =>
+        b.items.some((item) => categoryCode(item, catMap) === catCode),
+      ).length
+      check(refBoms === 0, `该分类正被 ${refBoms} 台在产整机引用，无法删除`)
+      const refManual = (state.partCategories ?? []).filter((r) => r.code === catCode).length
+      check(refManual === 0, `有 ${refManual} 个总成手动指定了该分类，请先调整后再删除`)
+      const refRules = state.rules.filter((r) => r.a === catCode || r.b === catCode).length
+      check(refRules === 0, `该分类正被 ${refRules} 条关联规则引用，无法删除`)
+      const eng = state.engineering
+      const refEng =
+        eng.rules.some((r) => r.a === catCode || r.b === catCode) ||
+        eng.ports.some((port) => port.target === catCode) ||
+        eng.cases.some((c) => c.classes.includes(catCode))
+      check(!refEng, '该分类正被工程档案（接口、规则或经验）引用，无法删除')
+      removeDoc(db, 'dict', catCode)
+      if (store.isBaseCategory(catCode)) store.put('dictDeleted', catCode, { code: catCode })
     } else if (action === 'editPart') {
       check(
         valid(p.original) && valid(p.id) && p.confirmed === p.original,
         '请核对并确认原总成图号',
       )
-      editPartRecord(store, p)
+      editPartRecord(store, p, dict)
     } else if (action === 'import' || action === 'retire' || action === 'editVehicle') {
-      mutateVehicle(store, action, p)
+      mutateVehicle(store, action, p, dict)
     } else if (action === 'plan') {
       check(
         label(p.name) &&
@@ -332,17 +472,19 @@ export function applyStoreChange(
       )
       store.put('rules', pair(p.a, p.b), { a: p.a, b: p.b, kind: p.kind, check: p.check })
     } else if (action === 'decision') {
+      const state = store.state()
+      const catMap = categoryMap(state.partCategories)
+      const leftCat = categoryCode(p.left, catMap)
+      const rightCat = categoryCode(p.right, catMap)
       check(
         valid(p.left) &&
           valid(p.right) &&
-          (store.read('rules', pair(code(p.left), code(p.right))) ||
-            store
-              .state()
-              .engineering.rules.some(
-                (r) =>
-                  pair(r.a, r.b) === pair(code(p.left), code(p.right)) &&
-                  r.parts.every((x) => x === p.left || x === p.right),
-              )) &&
+          (store.read('rules', pair(leftCat, rightCat)) ||
+            state.engineering.rules.some(
+              (r) =>
+                pair(r.a, r.b) === pair(leftCat, rightCat) &&
+                r.parts.every((x) => x === p.left || x === p.right),
+            )) &&
           label(p.note, 500) &&
           states.includes(p.state),
         '需选择已关联的两个图号，并填写结论依据',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { code, unique, pair, indexBoms } from './domain.ts'
+import { categoryCode, categoryMap, code, unique, pair, indexBoms } from './domain.ts'
 import type { State } from './domain.ts'
 import { trace } from './engineering.ts'
 import type { Engineering, Port, Spec, Case } from './engineering.ts'
@@ -82,8 +82,9 @@ export function revise(s: State, action: string, p: any) {
     }
     case 'ignore':
     case 'approve': {
-      const a = code(p.a),
-        b = code(p.b)
+      const catMap = categoryMap(s.partCategories)
+      const a = categoryCode(p.a, catMap),
+        b = categoryCode(p.b, catMap)
       check(part(p.a) && part(p.b) && cat(a) && cat(b) && a !== b)
       const key = pair(p.a, p.b)
       e.ignored = e.ignored.filter((k) => k !== key)
@@ -243,7 +244,14 @@ export function revise(s: State, action: string, p: any) {
   return e
 }
 // Keep the original analysis as a historical snapshot, move only live references.
-export function correct(e: Engineering, from: string, to: string, vehicle = false) {
+export function correct(
+  e: Engineering,
+  from: string,
+  to: string,
+  vehicle = false,
+  fromCategory = code(from),
+  toCategory = code(to),
+) {
   const swap = (id: string) => (id === from ? to : id)
   const kind = vehicle ? 'vehicle:' : 'part:'
   e.aliases ??= {}
@@ -263,7 +271,7 @@ export function correct(e: Engineering, from: string, to: string, vehicle = fals
   )
   for (const r of [...e.ports, ...e.special]) r.part = swap(r.part)
   for (const r of [...e.rules, ...e.alerts.filter((a) => !a.closed)]) {
-    check(!r.parts.includes(from) || code(from) === code(to), '已有配套关系或复核事项，不能跨分类更正')
+    check(!r.parts.includes(from) || fromCategory === toCategory, '已有配套关系或复核事项，不能跨分类更正')
     r.parts = r.parts.map(swap).sort()
   }
   e.ignored = e.ignored.map((k) => k.split('|').map(swap).sort().join('|'))

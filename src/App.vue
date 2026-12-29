@@ -141,12 +141,16 @@ const {
             ><span class="fill"></span
             ><button class="primary" @click="go(5)"><Plus />导入清单</button></template
           >
+          <template v-if="page === 2"
+            ><span class="fill"></span
+            ><button @click="pop('总成分类库')"><BookOpen />管理总成分类库</button></template
+          >
           <template v-if="page === 6"
             ><span class="fill"></span
             ><button class="primary" @click="openEditor()"><Plus />新建平台</button></template
           >
           <template v-if="page === 4"
-            ><span class="fill"></span><button @click="pop('分类字典')"><BookOpen />分类字典</button
+            ><span class="fill"></span><button @click="pop('总成分类库')"><BookOpen />总成分类库</button
             ><button @click="go(2)">图号检查事项</button
             ><button class="primary" @click="editRule()"><Plus />新增规则</button></template
           >

@@ -29,6 +29,7 @@ export type State = {
   rules: Rule[]
   partChecks: PartChecks[]
   partVersions: { id: string; version: string }[]
+  partCategories?: { id: string; code: string }[]
   decisions: Decision[]
 }
 
@@ -43,15 +44,20 @@ export const dieselCodes = '100 101 110 220 503 211 212 481'.split(' ')
 
 export const states = ['已验证匹配', '条件匹配', '已知不匹配']
 export const code = (item: string) => (/^\d{3}$/.test(item.slice(4, 7)) ? item.slice(4, 7) : '')
+export type CategoryMap = ReadonlyMap<string, string>
+export const categoryMap = (list?: { id: string; code: string }[]): Map<string, string> =>
+  new Map((list ?? []).map((r) => [r.id, r.code]))
+export const categoryCode = (item: string, overrides?: CategoryMap) =>
+  overrides?.get(item) || code(item)
 export const pair = (a: string, b: string) => [a, b].sort().join('|')
 export const unique = <T>(a: T[]) => [...new Set(a)]
-export function parse(raw: string, dict: Map<string, Category>) {
+export function parse(raw: string, dict: Map<string, Category>, catMap?: CategoryMap) {
   const seen = new Set<string>(),
     classes = new Set<string>()
   return raw.split(/\r\n?|\n/).flatMap((line, i) => {
     const id = line.trim()
     if (!id) return []
-    const c = code(id),
+    const c = categoryCode(id, catMap),
       flags: string[] = []
     const invalid = /[\t/\\\0]/.test(line) || !valid(id)
     if (invalid) flags.push('非纯图号')
@@ -67,18 +73,18 @@ export function parse(raw: string, dict: Map<string, Category>) {
 export function valid(x: string) {
   return typeof x === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(x)
 }
-export function grouped(items: string[]) {
+export function grouped(items: string[], catMap?: CategoryMap) {
   const m = new Map<string, string[]>()
   for (const id of items) {
-    const k = code(id) || '?' + id
+    const k = categoryCode(id, catMap) || '?' + id
     if (!m.has(k)) m.set(k, [])
     m.get(k)!.push(id)
   }
   return m
 }
-export function diff(a: string[], b: string[]) {
-  const x = grouped(a),
-    y = grouped(b)
+export function diff(a: string[], b: string[], catMap?: CategoryMap) {
+  const x = grouped(a, catMap),
+    y = grouped(b, catMap)
   return unique([...x.keys(), ...y.keys()])
     .sort()
     .flatMap((c) => {
@@ -88,14 +94,14 @@ export function diff(a: string[], b: string[]) {
       return [{ c, from, to, kind: !from.length ? '新增' : !to.length ? '移除' : '变更' }]
     })
 }
-export function indexBoms(boms: Bom[]) {
+export function indexBoms(boms: Bom[], catMap?: CategoryMap) {
   const byId = new Map<string, Bom[]>(),
     byCode = new Map<string, string[]>()
   for (const b of boms)
     for (const id of unique(b.items)) {
       if (!byId.has(id)) {
         byId.set(id, [])
-        const c = code(id)
+        const c = categoryCode(id, catMap)
         if (!byCode.has(c)) byCode.set(c, [])
         byCode.get(c)!.push(id)
       }
@@ -111,8 +117,8 @@ export function adjacent(c: string, rules: Rule[]) {
 }
 // Do not require the alternative operator station or powertrain on shared components.
 // Keep links to present parts, including mixed lists, and missing items within a subsystem.
-export function applicable(c: string, items: string[], rules: Rule[]) {
-  const present = new Set(items.map(code))
+export function applicable(c: string, items: string[], rules: Rule[], catMap?: CategoryMap) {
+  const present = new Set(items.map((i) => categoryCode(i, catMap)))
   const ev = present.has('243') && present.has('241') && !present.has('100')
   return adjacent(c, rules).filter(({ target, preset }) => {
     if (!preset || present.has(target)) return true
@@ -141,10 +147,11 @@ export function links(
   rules: Rule[],
   idx: Index,
   decisions: Decision[],
+  catMap?: CategoryMap,
 ) {
   const refs = idx.byId.get(source) || []
-  const targets = applicable(code(source), items, rules)
-  const current = grouped(items)
+  const targets = applicable(categoryCode(source, catMap), items, rules, catMap)
+  const current = grouped(items, catMap)
   const counts = new Map<string, number>()
   for (const b of refs) for (const id of unique(b.items)) counts.set(id, (counts.get(id) || 0) + 1)
   return targets.flatMap((r) => {
@@ -168,14 +175,15 @@ export function impacts(
   rules: Rule[],
   idx: Index,
   decisions: Decision[],
+  catMap?: CategoryMap,
 ) {
-  const changes = diff(base, items)
+  const changes = diff(base, items, catMap)
   const changed = new Set(changes.map((d) => d.c)),
     seen = new Set<string>()
   const out: ReturnType<typeof links> = []
   for (const d of changes)
     for (const source of unique(d.to.length ? d.to : d.from)) {
-      for (const e of links(source, items, rules, idx, decisions)) {
+      for (const e of links(source, items, rules, idx, decisions, catMap)) {
         const key = pair(source, e.id || e.target) + (e.ruleId || '')
         if (seen.has(key)) continue
         seen.add(key)
@@ -184,23 +192,33 @@ export function impacts(
     }
   const direct = unique(out.map((e) => e.target)).filter((c) => !changed.has(c))
   const indirect = unique(direct.flatMap((c) => adjacent(c, rules).map((e) => e.target))).filter(
-    (c) => !direct.includes(c) && !changed.has(c) && items.some((i) => code(i) === c),
+    (c) =>
+      !direct.includes(c) &&
+      !changed.has(c) &&
+      items.some((i) => categoryCode(i, catMap) === c),
   )
   return { changes, out, indirect }
 }
 
 // All related positions must come from the same active BOM, including multiplicity.
-export function bundles(source: string, items: string[], rules: Rule[], idx: Index) {
+export function bundles(
+  source: string,
+  items: string[],
+  rules: Rule[],
+  idx: Index,
+  catMap?: CategoryMap,
+) {
+  const sourceCat = categoryCode(source, catMap)
   const targets = unique(
-    applicable(code(source), items, rules)
+    applicable(sourceCat, items, rules, catMap)
       .filter((r) => !r.parts?.length || r.parts.includes(source))
       .map((e) => e.target),
   )
-  const wanted = new Set([...targets, code(source)])
+  const wanted = new Set([...targets, sourceCat])
   const groups = new Map<string, Bom[]>()
   const signature = (a: string[]) =>
     a
-      .filter((i) => wanted.has(code(i)))
+      .filter((i) => wanted.has(categoryCode(i, catMap)))
       .sort()
       .join('|')
   const now = signature(items)
@@ -213,12 +231,13 @@ export function bundles(source: string, items: string[], rules: Rule[], idx: Ind
     .map(([k, refs]) => {
       const ids = k.split('|')
       const gap = diff(
-        items.filter((i) => wanted.has(code(i))),
+        items.filter((i) => wanted.has(categoryCode(i, catMap))),
         ids,
+        catMap,
       )
-      const available = targets.filter((c) => ids.some((i) => code(i) === c))
+      const available = targets.filter((c) => ids.some((i) => categoryCode(i, catMap) === c))
       const eligible = gap.filter(
-        (r) => r.c !== code(source) && r.to.length === 1 && r.from.length === 1,
+        (r) => r.c !== sourceCat && r.to.length === 1 && r.from.length === 1,
       )
       return {
         ids,
