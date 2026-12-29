@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { State } from '../server/domain.ts'
-import { categoryCode, categoryMap } from '../server/domain.ts'
+import { categoryCode, categoryResolver } from '../server/domain.ts'
 import { compareFields } from '../server/engineering.ts'
 const p = defineProps<{ state: State; original: string; candidate: string; items: string[] }>()
-const catMap = computed(() => categoryMap(p.state.partCategories))
+const catMap = computed(() => categoryResolver(p.state.dict, p.state.partCategories))
 const rows = computed(() => {
   const e = p.state.engineering
   const spec = (id: string) => e.specs.find((s) => s.id === id)!

@@ -1,6 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { revise, correct } from './actions.ts'
-import { categoryCode, categoryMap, code, pair, states, valid, currentVersion } from './domain.ts'
+import {
+  autoCategoryCode,
+  categoryCode,
+  categoryResolver,
+  code,
+  pair,
+  states,
+  valid,
+  currentVersion,
+} from './domain.ts'
 import type { Bom, Category, Decision } from './domain.ts'
 import type { Store } from './store.ts'
 import { activeParts, snapshot } from './storeSchema.ts'
@@ -13,6 +22,24 @@ export const label = (s: string, n = 80) =>
   typeof s === 'string' && s.trim().length > 0 && s.length <= n && !/[\r\n\0]/.test(s)
 
 const list = (a: string[]) => Array.isArray(a) && a.length > 0 && a.length <= 500 && a.every(valid)
+
+function categoryValues(
+  values: unknown,
+  limit: number,
+  name: string,
+  accepts: (value: string) => boolean,
+  message: string,
+): string[] {
+  if (values === undefined) return []
+  if (!Array.isArray(values) || values.length > limit)
+    throw Error(`${name}必须为数组且最多 ${limit} 项`)
+  const result = new Set<string>()
+  for (const value of values) {
+    if (typeof value !== 'string' || !accepts(value.trim())) throw Error(message)
+    result.add(value.trim())
+  }
+  return [...result]
+}
 
 function removeDoc(db: DatabaseSync, kind: string, key: string) {
   db.prepare('DELETE FROM docs WHERE kind=? AND key=?').run(kind, key)
@@ -73,20 +100,22 @@ export function editPartRecord(
   check(refs.length > 0 && refs.length === p.affected, '图号引用范围已变化，请重新核对')
   const oldTag = store.read('bindings', 'part:' + original)?.platformId ?? 'auto'
   const oldVersion = store.read('partVersions', original)?.version
-  const oldCategory = store.read('partCategories', original)?.code ?? ''
+  const resolver = categoryResolver(dict, state.partCategories)
+  const autoNew = autoCategoryCode(id, resolver)
+  const oldCategory = resolver.overrides.get(original) ?? ''
   let nextCategory = oldCategory
   if (p.categoryCode !== undefined) {
     check(typeof p.categoryCode === 'string', '总成分类格式有误')
     nextCategory = p.categoryCode
     if (nextCategory !== '') {
       check(hasCat(nextCategory), '指定的总成分类不存在，请先在总成分类库中新增')
-      check(!hasCat(code(id)), '该图号已按编号规则自动识别分类，无需手动指定')
+      check(!autoNew, '该图号已按分类规则自动识别，无需手动指定')
     }
-  } else if (id !== original && hasCat(code(id))) {
+  } else if (id !== original && autoNew) {
     nextCategory = ''
   }
-  const oldEffectiveCat = oldCategory || code(original)
-  const newEffectiveCat = nextCategory || code(id)
+  const oldEffectiveCat = categoryCode(original, resolver)
+  const newEffectiveCat = autoNew || nextCategory || code(id)
   check(
     id !== original ||
       platformId !== oldTag ||
@@ -270,17 +299,18 @@ function mutateVehicle(
         '总成分类指定格式有误',
       )
       const currentState = store.state()
+      const resolver = categoryResolver(dict, currentState.partCategories)
       for (const [partId, rawCat] of Object.entries(p.partCategories)) {
         check(itemSet.has(partId), '总成分类指定包含不在清单中的图号')
         check(typeof rawCat === 'string', '总成分类指定格式有误')
         const catCode = rawCat as string
+        const autoCat = autoCategoryCode(partId, resolver)
         if (catCode !== '') {
           check(hasCat(catCode), '指定的总成分类不存在，请先在总成分类库中新增')
-          check(!hasCat(code(partId)), '该图号已按编号规则自动识别分类，无需手动指定')
+          check(!autoCat, '该图号已按分类规则自动识别，无需手动指定')
         }
-        const oldCat = store.read('partCategories', partId)?.code ?? ''
-        const oldEffective = oldCat || code(partId)
-        const newEffective = catCode || code(partId)
+        const oldEffective = categoryCode(partId, resolver)
+        const newEffective = autoCat || catCode || code(partId)
         if (oldEffective !== newEffective) {
           const hasDecision = currentState.decisions.some(
             (r) => r.left === partId || r.right === partId,
@@ -390,26 +420,77 @@ export function applyStoreChange(
         check(p.original === catCode, '分类编号规则不可更改；如需换用新代号，请新增分类')
       } else {
         check(!has(catCode), '该 3 位分类代号已存在，请直接修改或换用其他代号')
-        const existingManual = store.state().partCategories ?? []
-        const conflict = existingManual.find((r) => code(r.id) === catCode && r.code !== catCode)
-        check(
-          !conflict,
-          `图号 ${conflict?.id} 已手动指定为其他分类，与新增代号 ${catCode} 冲突，请先在总成资源库调整`,
-        )
+        const owner = dict.find((c) => c.extraCodes?.includes(catCode))
+        if (owner)
+          throw Error(`代号 ${catCode} 已作为附加分类号归属「${owner.code} · ${owner.name}」，请先从该分类移除`)
       }
-      removeDoc(db, 'dictDeleted', catCode)
-      store.put('dict', catCode, {
+      const extraCodes = categoryValues(
+        p.extraCodes,
+        50,
+        '附加分类号',
+        (value) => /^\d{3}$/.test(value),
+        '附加分类号必须遵守 3 位数字编号规则（000～999）',
+      ).sort((a, b) => a.localeCompare(b))
+      check(!extraCodes.includes(catCode), '附加分类号不能与主分类代号重复')
+      const exactIds = categoryValues(
+        p.exactIds,
+        200,
+        '精确图号',
+        valid,
+        '精确图号仅支持英文、数字、点、下划线和短横线，最长 80 位',
+      )
+      const others = dict.filter((d) => d.code !== catCode)
+      for (const other of others) {
+        const extra = extraCodes.find((c) => c === other.code || other.extraCodes?.includes(c))
+        if (extra) throw Error(`附加分类号 ${extra} 已被「${other.code} · ${other.name}」占用`)
+        const exactId = exactIds.find((id) => other.exactIds?.includes(id))
+        if (exactId)
+          throw Error(`精确图号 ${exactId} 已归属「${other.code} · ${other.name}」，请先从原分类移除`)
+      }
+
+      const state = store.state()
+      const oldResolver = categoryResolver(dict, state.partCategories)
+      const record: Category = {
         code: catCode,
         name: p.name.trim(),
         module: p.module.trim(),
         groupName: groupName.trim(),
         note: note.trim(),
+        ...(extraCodes.length ? { extraCodes } : {}),
+        ...(exactIds.length ? { exactIds } : {}),
+      }
+      const nextDict = [...others, record]
+      const automatic = categoryResolver(nextDict)
+      const redundant = new Set<string>()
+      const nextOverrides = (state.partCategories ?? []).filter(({ id, code: manualCode }) => {
+        if (autoCategoryCode(id, automatic) !== catCode) return true
+        check(
+          manualCode === catCode,
+          `图号 ${id} 已手动指定为其他分类（${manualCode}），与当前分类规则冲突，请先在总成资源库调整`,
+        )
+        redundant.add(id)
+        return false
       })
+      const nextResolver = categoryResolver(nextDict, nextOverrides)
+      const protectedIds = new Set([
+        ...state.decisions.flatMap((r) => [r.left, r.right]),
+        ...state.engineering.rules.flatMap((r) => r.parts),
+        ...state.engineering.alerts.filter((a) => !a.closed).flatMap((a) => a.parts),
+      ])
+      for (const partId of protectedIds) {
+        check(
+          categoryCode(partId, oldResolver) === categoryCode(partId, nextResolver),
+          `图号 ${partId} 已有工程结论、配套关系或未关闭复核事项，修改分类规则会导致其跨分类变更，无法保存`,
+        )
+      }
+      removeDoc(db, 'dictDeleted', catCode)
+      store.put('dict', catCode, record)
+      for (const id of redundant) removeDoc(db, 'partCategories', id)
     } else if (action === 'deleteCategory') {
       const catCode = typeof p?.code === 'string' ? p.code.trim() : ''
       check(has(catCode), '要删除的分类代号不存在')
       const state = store.state()
-      const catMap = categoryMap(state.partCategories)
+      const catMap = categoryResolver(state.dict, state.partCategories)
       const refBoms = state.boms.filter((b) =>
         b.items.some((item) => categoryCode(item, catMap) === catCode),
       ).length
@@ -424,6 +505,23 @@ export function applyStoreChange(
         eng.ports.some((port) => port.target === catCode) ||
         eng.cases.some((c) => c.classes.includes(catCode))
       check(!refEng, '该分类正被工程档案（接口、规则或经验）引用，无法删除')
+      const nextResolver = categoryResolver(
+        state.dict.filter((d) => d.code !== catCode),
+        state.partCategories,
+      )
+      const protectedIds = new Set([
+        ...state.decisions.flatMap((r) => [r.left, r.right]),
+        ...eng.rules.flatMap((r) => r.parts),
+        ...eng.alerts.filter((a) => !a.closed).flatMap((a) => a.parts),
+      ])
+      for (const partId of protectedIds) {
+        const beforeCat = categoryCode(partId, catMap)
+        const afterCat = categoryCode(partId, nextResolver)
+        check(
+          beforeCat !== catCode && beforeCat === afterCat,
+          `图号 ${partId} 已有工程结论、配套关系或未关闭复核事项，删除分类会导致其跨分类变更，无法删除`,
+        )
+      }
       removeDoc(db, 'dict', catCode)
       if (store.isBaseCategory(catCode)) store.put('dictDeleted', catCode, { code: catCode })
     } else if (action === 'editPart') {
@@ -473,7 +571,7 @@ export function applyStoreChange(
       store.put('rules', pair(p.a, p.b), { a: p.a, b: p.b, kind: p.kind, check: p.check })
     } else if (action === 'decision') {
       const state = store.state()
-      const catMap = categoryMap(state.partCategories)
+      const catMap = categoryResolver(state.dict, state.partCategories)
       const leftCat = categoryCode(p.left, catMap)
       const rightCat = categoryCode(p.right, catMap)
       check(

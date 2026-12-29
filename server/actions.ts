@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { categoryCode, categoryMap, code, unique, pair, indexBoms } from './domain.ts'
+import { categoryCode, categoryResolver, code, unique, pair, indexBoms } from './domain.ts'
 import type { State } from './domain.ts'
 import { trace } from './engineering.ts'
 import type { Engineering, Port, Spec, Case } from './engineering.ts'
@@ -82,7 +82,7 @@ export function revise(s: State, action: string, p: any) {
     }
     case 'ignore':
     case 'approve': {
-      const catMap = categoryMap(s.partCategories)
+      const catMap = categoryResolver(s.dict, s.partCategories)
       const a = categoryCode(p.a, catMap),
         b = categoryCode(p.b, catMap)
       check(part(p.a) && part(p.b) && cat(a) && cat(b) && a !== b)

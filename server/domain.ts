@@ -1,5 +1,13 @@
 import type { Platform, Binding } from './platforms.ts'
-export type Category = { code: string; name: string; module: string; note: string; groupName: string }
+export type Category = {
+  code: string
+  name: string
+  module: string
+  note: string
+  groupName: string
+  extraCodes?: string[]
+  exactIds?: string[]
+}
 export type Rule = {
   a: string
   b: string
@@ -44,25 +52,79 @@ export const dieselCodes = '100 101 110 220 503 211 212 481'.split(' ')
 
 export const states = ['已验证匹配', '条件匹配', '已知不匹配']
 export const code = (item: string) => (/^\d{3}$/.test(item.slice(4, 7)) ? item.slice(4, 7) : '')
-export type CategoryMap = ReadonlyMap<string, string>
+export type CategoryResolver = {
+  overrides: ReadonlyMap<string, string>
+  exactIds: ReadonlyMap<string, string>
+  codeAliases: ReadonlyMap<string, string>
+}
+export type CategoryMap = ReadonlyMap<string, string> | CategoryResolver
 export const categoryMap = (list?: { id: string; code: string }[]): Map<string, string> =>
   new Map((list ?? []).map((r) => [r.id, r.code]))
-export const categoryCode = (item: string, overrides?: CategoryMap) =>
-  overrides?.get(item) || code(item)
+
+export function categoryResolver(
+  dict?: Iterable<Category>,
+  list?: { id: string; code: string }[] | ReadonlyMap<string, string>,
+): CategoryResolver {
+  const overrides = Array.isArray(list) ? categoryMap(list) : list ?? categoryMap()
+  const exactIds = new Map<string, string>()
+  const codeAliases = new Map<string, string>()
+  for (const c of dict ?? []) {
+    codeAliases.set(c.code, c.code)
+    for (const extra of c.extraCodes ?? []) codeAliases.set(extra, c.code)
+    for (const exact of c.exactIds ?? []) exactIds.set(exact, c.code)
+  }
+  return { overrides, exactIds, codeAliases }
+}
+
+export type AutoCategoryMatch = {
+  code: string
+  kind: 'primary' | 'extra' | 'exact'
+  matchedCode?: string
+}
+
+export function matchAutoCategory(
+  item: string,
+  dictOrResolver?: Iterable<Category> | CategoryResolver,
+): AutoCategoryMatch | null {
+  const resolver = dictOrResolver && 'exactIds' in dictOrResolver
+    ? dictOrResolver
+    : categoryResolver(dictOrResolver)
+  const exact = resolver.exactIds.get(item)
+  if (exact) return { code: exact, kind: 'exact' }
+  const raw = code(item)
+  const canonical = resolver.codeAliases.get(raw)
+  if (!canonical) return null
+  return { code: canonical, kind: canonical === raw ? 'primary' : 'extra', matchedCode: raw }
+}
+
+export function autoCategoryCode(
+  item: string,
+  dictOrResolver?: Iterable<Category> | CategoryResolver,
+): string {
+  return matchAutoCategory(item, dictOrResolver)?.code ?? ''
+}
+
+export function categoryCode(item: string, catMap?: CategoryMap): string {
+  if (catMap && 'exactIds' in catMap && 'codeAliases' in catMap)
+    return autoCategoryCode(item, catMap) || catMap.overrides.get(item) || code(item)
+  return catMap?.get(item) || code(item)
+}
 export const pair = (a: string, b: string) => [a, b].sort().join('|')
 export const unique = <T>(a: T[]) => [...new Set(a)]
 export function parse(raw: string, dict: Map<string, Category>, catMap?: CategoryMap) {
+  const resolver = catMap && 'exactIds' in catMap ? catMap : categoryResolver(dict.values(), catMap)
   const seen = new Set<string>(),
     classes = new Set<string>()
   return raw.split(/\r\n?|\n/).flatMap((line, i) => {
     const id = line.trim()
     if (!id) return []
-    const c = categoryCode(id, catMap),
-      flags: string[] = []
+    const c = categoryCode(id, resolver)
+    const autoMatch = matchAutoCategory(id, resolver)
+    const flags: string[] = []
     const invalid = /[\t/\\\0]/.test(line) || !valid(id)
     if (invalid) flags.push('非纯图号')
     if (!dict.has(c)) flags.push('未识别')
-    if (!/^[A-Z0-9]{4}\d{5}0000K$/.test(id)) flags.push('格式待核')
+    if (autoMatch?.kind !== 'exact' && !/^[A-Z0-9]{4}\d{5}0000K$/.test(id)) flags.push('格式待核')
     if (seen.has(id)) flags.push('重复行')
     else if (c && classes.has(c)) flags.push('同类多号')
     seen.add(id)

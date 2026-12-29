@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Pencil, Plus, Trash2, Check, X } from 'lucide-vue-next'
-import { categoryCode, unique, type Category } from '../../server/domain.ts'
+import { categoryCode, unique, valid, type Category } from '../../server/domain.ts'
 import { useWorkbench } from '../workbench/useWorkbench.ts'
 
-const { d, busy, partCategories, match, saveCategory, deleteCategory } = useWorkbench()
+const { d, busy, categoryRes, match, saveCategory, deleteCategory } = useWorkbench()
 
 const search = ref('')
 const moduleFilter = ref('')
@@ -16,7 +16,15 @@ const draft = ref({
   module: '',
   groupName: '',
   note: '',
+  extraCodesText: '',
+  exactIdsText: '',
 })
+
+const splitTokens = (raw: string) =>
+  raw
+    .split(/[\s,，;；、]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
 
 const modules = computed(() => unique(d.value.dict.map((c) => c.module)).sort((a, b) => a.localeCompare(b, 'zh-CN')))
 
@@ -24,7 +32,18 @@ const filtered = computed(() =>
   d.value.dict.filter(
     (c) =>
       (!moduleFilter.value || c.module === moduleFilter.value) &&
-      match([c.code, c.name, c.module, c.groupName, c.note].join(' '), search.value),
+      match(
+        [
+          c.code,
+          ...(c.extraCodes ?? []),
+          ...(c.exactIds ?? []),
+          c.name,
+          c.module,
+          c.groupName,
+          c.note,
+        ].join(' '),
+        search.value,
+      ),
   ),
 )
 
@@ -41,7 +60,7 @@ const usageMap = computed(() => {
     }
     return entry
   }
-  const catMap = partCategories.value
+  const catMap = categoryRes.value
   for (const bom of d.value.boms) {
     const seen = new Set<string>()
     for (const item of bom.items) {
@@ -70,6 +89,23 @@ const usageMap = computed(() => {
   for (const c of eng.cases) {
     for (const cls of c.classes) ensure(cls).eng++
   }
+  for (const r of d.value.decisions) {
+    for (const partId of [r.left, r.right]) {
+      const c = categoryCode(partId, catMap)
+      if (c) ensure(c).eng++
+    }
+  }
+  for (const a of eng.alerts) {
+    if (a.closed) continue
+    const seen = new Set<string>()
+    for (const partId of a.parts) {
+      const c = categoryCode(partId, catMap)
+      if (c && !seen.has(c)) {
+        seen.add(c)
+        ensure(c).eng++
+      }
+    }
+  }
   for (const entry of map.values()) {
     const parts: string[] = []
     if (entry.boms) parts.push(`${entry.boms} 台整机`)
@@ -81,12 +117,48 @@ const usageMap = computed(() => {
   return map
 })
 
+const parsedExtraCodes = computed(() => unique(splitTokens(draft.value.extraCodesText)))
+const parsedExactIds = computed(() => unique(splitTokens(draft.value.exactIdsText)))
+
 const codeProblem = computed(() => {
   const c = draft.value.code
   if (!c) return '请输入 3 位数字代号（000～999）'
   if (!/^\d{3}$/.test(c)) return '必须严格遵守 3 位数字编号规则（000～999）'
-  if (mode.value === 'add' && d.value.dict.some((item) => item.code === c))
-    return `代号 ${c} 已存在，请直接修改原分类或换用其他 3 位代号`
+  if (mode.value === 'add') {
+    if (d.value.dict.some((item) => item.code === c))
+      return `代号 ${c} 已存在，请直接修改原分类或换用其他 3 位代号`
+    const owner = d.value.dict.find((item) => item.extraCodes?.includes(c))
+    if (owner)
+      return `代号 ${c} 已作为附加分类号归属「${owner.code} · ${owner.name}」，请先从该分类移除`
+  }
+  return ''
+})
+
+const extraCodesProblem = computed(() => {
+  const list = parsedExtraCodes.value
+  if (list.length > 50) return '单个分类最多配置 50 个附加分类号'
+  const selfCode = mode.value === 'edit' ? draft.value.original : draft.value.code
+  for (const item of list) {
+    if (!/^\d{3}$/.test(item)) return `附加分类号「${item}」必须为 3 位数字（000～999）`
+    if (item === selfCode) return `附加分类号 ${item} 不能与当前主分类代号重复`
+    const owner = d.value.dict.find(
+      (c) => c.code !== selfCode && (c.code === item || c.extraCodes?.includes(item)),
+    )
+    if (owner) return `附加分类号 ${item} 已被「${owner.code} · ${owner.name}」占用`
+  }
+  return ''
+})
+
+const exactIdsProblem = computed(() => {
+  const list = parsedExactIds.value
+  if (list.length > 200) return '单个分类最多配置 200 个精确图号'
+  const selfCode = mode.value === 'edit' ? draft.value.original : draft.value.code
+  for (const item of list) {
+    if (!valid(item))
+      return `精确图号「${item}」格式有误（仅支持英文、数字、点、下划线和短横线，最长 80 位）`
+    const owner = d.value.dict.find((c) => c.code !== selfCode && c.exactIds?.includes(item))
+    if (owner) return `精确图号 ${item} 已归属「${owner.code} · ${owner.name}」，请先从原分类移除`
+  }
   return ''
 })
 
@@ -94,6 +166,8 @@ const canSave = computed(
   () =>
     !busy.value &&
     !codeProblem.value &&
+    !extraCodesProblem.value &&
+    !exactIdsProblem.value &&
     !!draft.value.name.trim() &&
     !!draft.value.module.trim(),
 )
@@ -107,6 +181,8 @@ function startAdd() {
     module: moduleFilter.value || '',
     groupName: '',
     note: '',
+    extraCodesText: '',
+    exactIdsText: '',
   }
 }
 
@@ -119,6 +195,8 @@ function startEdit(c: Category) {
     module: c.module,
     groupName: c.groupName || '',
     note: c.note || '',
+    extraCodesText: (c.extraCodes ?? []).join(' '),
+    exactIdsText: (c.exactIds ?? []).join('\n'),
   }
 }
 
@@ -135,6 +213,8 @@ async function submitDraft() {
     module: draft.value.module,
     groupName: draft.value.groupName,
     note: draft.value.note,
+    extraCodes: parsedExtraCodes.value,
+    exactIds: parsedExactIds.value,
   })
   if (ok) mode.value = 'idle'
 }
@@ -150,15 +230,17 @@ async function removeCategory(c: Category) {
 <template>
   <div class="cat-manager">
     <p class="cat-rule-note">
-      编号规则不变：库内总成分类代号固定为 <b>3 位数字（000～999）</b>，对应标准图号第 5–7 位。当前共
-      <b>{{ d.dict.length }}</b> 个总成分类，支持自定义新增、修改名称/模块/说明，或删除未被引用的分类。
+      每个一级部件（总成）以 1 个 <b>3 位数字（000～999）</b>为主分类代号；兼容历史多号场景，支持为同一总成配置
+      <b>多个附加 3 位分类号</b>，也支持配置<b>精确命中的异型总成图号</b>（如
+      <code>FT250.49.001</code>，完全命中即直接收纳到该总成）。当前共
+      <b>{{ d.dict.length }}</b> 个总成分类。
     </p>
 
     <div class="cat-toolbar">
       <input
         v-model="search"
         class="cat-search"
-        placeholder="搜索 3 位代号、总成名称、模块或说明"
+        placeholder="搜索主代号、附加号、精确图号、总成名称、模块或说明"
         aria-label="搜索总成分类"
       />
       <select v-model="moduleFilter" aria-label="按模块筛选">
@@ -218,6 +300,39 @@ async function removeCategory(c: Category) {
           <input v-model.trim="draft.groupName" maxlength="40" :disabled="busy" placeholder="选填" />
         </label>
         <label class="cat-span-2">
+          附加分类号（选填 · 同一总成允许多个 3 位分类号）
+          <input
+            v-model="draft.extraCodesText"
+            class="mono"
+            spellcheck="false"
+            :disabled="busy"
+            placeholder="例如 965 966（空格或逗号分隔，均为 3 位数字）"
+          />
+          <small v-if="extraCodesProblem" class="red">{{ extraCodesProblem }}</small>
+          <small v-else-if="parsedExtraCodes.length" class="green-text">
+            命中以下第 5–7 位分类号时自动归入 {{ draft.code || '当前分类' }}：{{
+              parsedExtraCodes.join('、')
+            }}
+          </small>
+          <small v-else class="muted">留空表示仅按主分类代号识别</small>
+        </label>
+        <label class="cat-span-2">
+          精确命中总成图号（选填 · 历史异型图号完全匹配）
+          <textarea
+            v-model="draft.exactIdsText"
+            class="mono cat-exact-input"
+            rows="2"
+            spellcheck="false"
+            :disabled="busy"
+            placeholder="例如 FT250.49.001（每行一个，或用逗号/空格分隔；完全命中该图号时直接收纳到该总成）"
+          ></textarea>
+          <small v-if="exactIdsProblem" class="red">{{ exactIdsProblem }}</small>
+          <small v-else-if="parsedExactIds.length" class="green-text">
+            已配置 {{ parsedExactIds.length }} 个精确图号（优先级高于第 5–7 位提取，且免报格式待核）
+          </small>
+          <small v-else class="muted">适用于不符合常规 14 位编号规则的少数历史总成图号</small>
+        </label>
+        <label class="cat-span-2">
           备注说明（选填）
           <input v-model.trim="draft.note" maxlength="200" :disabled="busy" placeholder="选填" />
         </label>
@@ -234,9 +349,9 @@ async function removeCategory(c: Category) {
       <table>
         <thead>
           <tr>
-            <th style="width: 110px">模块</th>
-            <th style="width: 66px">代号</th>
-            <th>总成名称与说明</th>
+            <th style="width: 108px">模块</th>
+            <th style="width: 112px">分类代号</th>
+            <th>总成名称与匹配规则</th>
             <th style="width: 150px">引用状态</th>
             <th style="width: 120px">操作</th>
           </tr>
@@ -244,12 +359,37 @@ async function removeCategory(c: Category) {
         <tbody>
           <tr v-for="c in filtered" :key="c.code">
             <td>{{ c.module }}</td>
-            <td class="mono">{{ c.code }}</td>
+            <td class="mono">
+              <div>{{ c.code }}</div>
+              <div v-if="c.extraCodes?.length" class="cat-chip-list">
+                <span
+                  v-for="ec in c.extraCodes"
+                  :key="ec"
+                  class="tag grey cat-chip"
+                  title="附加分类号"
+                >
+                  +{{ ec }}
+                </span>
+              </div>
+            </td>
             <td>
               {{ c.name }}
               <small v-if="c.groupName || c.note">
                 {{ [c.groupName, c.note].filter(Boolean).join(' · ') }}
               </small>
+              <div v-if="c.exactIds?.length" class="cat-exact-list">
+                <span class="cat-exact-label">精确图号</span>
+                <span
+                  v-for="eid in c.exactIds.slice(0, 6)"
+                  :key="eid"
+                  class="tag green mono cat-chip"
+                >
+                  {{ eid }}
+                </span>
+                <span v-if="c.exactIds.length > 6" class="muted">
+                  等共 {{ c.exactIds.length }} 个
+                </span>
+              </div>
             </td>
             <td>
               <span v-if="usageMap.get(c.code)?.reason" class="tag grey">

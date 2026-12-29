@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { categoryCode, categoryMap, unique, indexBoms } from '../server/domain.ts'
+import { categoryCode, categoryResolver, unique, indexBoms } from '../server/domain.ts'
 import type { Bom, State } from '../server/domain.ts'
 import { effective, reuse, ratio, overlap } from '../server/engineering.ts'
 
@@ -17,7 +17,7 @@ const p = defineProps<{
 const emit = defineEmits<{ view: [id: string]; open: [page: number, id: string] }>()
 
 const e = computed(() => p.state.engineering)
-const catMap = computed(() => categoryMap(p.state.partCategories))
+const catMap = computed(() => categoryResolver(p.state.dict, p.state.partCategories))
 const partCode = (id: string) => categoryCode(id, catMap.value)
 const name = (id: string) => p.state.dict.find((x) => x.code === partCode(id))?.name || '待识别'
 

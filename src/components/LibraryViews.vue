@@ -13,6 +13,7 @@ const {
   partVersions,
   partCategories,
   partCode,
+  partAutoMatch,
   versionFilter,
   name,
   label,
@@ -247,7 +248,17 @@ const {
             <td><VersionBadge :version="partVersions.get(id)" /></td>
             <td>
               <span class="mono">{{ partCode(id) || '—' }}</span>
-              <span v-if="partCategories.has(id)" class="tag blue manual-cat-tag">手动</span>
+              <span v-if="partAutoMatch(id)?.kind === 'exact'" class="tag green manual-cat-tag">
+                精确
+              </span>
+              <span
+                v-else-if="partAutoMatch(id)?.kind === 'extra'"
+                class="tag grey manual-cat-tag"
+                :title="'通过附加分类号 ' + partAutoMatch(id)?.matchedCode + ' 归入'"
+              >
+                +{{ partAutoMatch(id)?.matchedCode }}
+              </span>
+              <span v-else-if="partCategories.has(id)" class="tag blue manual-cat-tag">手动</span>
             </td>
             <td>{{ label(id) }}</td>
             <td>{{ mod(id) }}</td>

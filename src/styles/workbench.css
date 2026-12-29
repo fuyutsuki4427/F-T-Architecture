@@ -958,3 +958,23 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+.cat-exact-input {
+  resize: vertical;
+  min-height: 54px;
+}
+.cat-chip-list,
+.cat-exact-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.cat-chip {
+  font-size: 11px;
+  padding: 1px 5px;
+}
+.cat-exact-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+}

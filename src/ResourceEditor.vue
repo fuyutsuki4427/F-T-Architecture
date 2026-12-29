@@ -3,10 +3,11 @@ import { computed, ref } from 'vue'
 import { ShieldCheck, ArrowRight } from 'lucide-vue-next'
 import {
   categoryCode,
-  categoryMap,
+  categoryResolver,
   code,
   currentVersion,
   diff,
+  matchAutoCategory,
   parse,
   valid,
   versions,
@@ -61,7 +62,7 @@ const review = ref(false),
   typed = ref('')
 const renamed = computed(() => id.value !== original)
 const dict = computed(() => new Map(p.state.dict.map((c) => [c.code, c])))
-const catMap = computed(() => categoryMap(p.state.partCategories))
+const catMap = computed(() => categoryResolver(p.state.dict, p.state.partCategories))
 const dictGroups = computed(() => {
   const byModule = new Map<string, typeof p.state.dict>()
   for (const c of p.state.dict) {
@@ -71,11 +72,12 @@ const dictGroups = computed(() => {
   }
   return [...byModule.entries()].sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))
 })
-const autoRecognized = computed(() => dict.value.has(code(id.value)))
+const autoMatch = computed(() => matchAutoCategory(id.value, catMap.value))
+const autoRecognized = computed(() => !!autoMatch.value)
 const effectiveNewCategory = computed(() =>
-  autoRecognized.value ? code(id.value) : manualCategory.value || code(id.value),
+  autoMatch.value ? autoMatch.value.code : manualCategory.value || code(id.value),
 )
-const effectiveOldCategory = computed(() => oldCategory || code(original))
+const effectiveOldCategory = computed(() => categoryCode(original, catMap.value))
 const categoryChanged = computed(
   () => !vehicle && (autoRecognized.value ? '' : manualCategory.value) !== oldCategory,
 )
@@ -216,11 +218,20 @@ function save() {
         <textarea v-model="raw" rows="10" class="mono" spellcheck="false"></textarea>
       </label>
       <p v-else class="muted">
-        <template v-if="autoRecognized">
-          分类按编号规则自动识别 · {{ categoryLabel(code(id)) }}。同一图号共享总成版本，整机版本保持不变。
+        <template v-if="autoMatch">
+          <template v-if="autoMatch.kind === 'exact'">
+            分类按精确图号规则自动识别 · {{ categoryLabel(autoMatch.code) }}。
+          </template>
+          <template v-else-if="autoMatch.kind === 'extra'">
+            分类按附加分类号 {{ autoMatch.matchedCode }} 自动识别 · {{ categoryLabel(autoMatch.code) }}。
+          </template>
+          <template v-else>
+            分类按编号规则自动识别 · {{ categoryLabel(autoMatch.code) }}。
+          </template>
+          同一图号共享总成版本，整机版本保持不变。
         </template>
         <template v-else>
-          当前图号未匹配到内置 3 位分类码，可手动指定库内总成分类（当前：{{ categoryLabel(effectiveNewCategory) }}）。
+          当前图号未命中分类代号或精确图号规则，可手动指定库内总成分类（当前：{{ categoryLabel(effectiveNewCategory) }}）。
         </template>
       </p>
       <small>{{ problem || '下一步将显示修改前后的差异。' }}</small>

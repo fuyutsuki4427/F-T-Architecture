@@ -91,6 +91,14 @@ export class Store {
     }
     for (const row of this.db.prepare("SELECT body FROM docs WHERE kind='dict'").all()) {
       const c = JSON.parse(String(row.body)) as Category
+      for (const key of ['extraCodes', 'exactIds'] as const) {
+        const values = c[key]
+        const cleaned = Array.isArray(values)
+          ? values.filter((v) => typeof v === 'string').map((v) => v.trim()).filter(Boolean)
+          : []
+        if (cleaned.length) c[key] = cleaned
+        else delete c[key]
+      }
       map.set(c.code, c)
     }
     return [...map.values()].sort((a, b) => a.code.localeCompare(b.code))

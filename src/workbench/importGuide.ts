@@ -1,4 +1,11 @@
-import { code, currentVersion, valid } from '../../server/domain.ts'
+import {
+  categoryResolver,
+  code,
+  currentVersion,
+  matchAutoCategory,
+  valid,
+  type AutoCategoryMatch,
+} from '../../server/domain.ts'
 import type { Bom, Category } from '../../server/domain.ts'
 import type { Machine } from '../../server/parameters.ts'
 
@@ -14,6 +21,8 @@ export type GuideRow = {
   autoCode: string
   c: string
   isAutoRecognized: boolean
+  autoMatchKind?: AutoCategoryMatch['kind']
+  matchedCode?: string
   isCategoryOverridden: boolean
   empty: boolean
   invalid: boolean
@@ -135,6 +144,7 @@ export function analyzeGuideLines(params: {
     reviewedKeys,
   } = params
 
+  const resolver = categoryResolver(dict.values(), partCategories)
   const firstRowById = new Map<string, number>()
   const firstRowByClass = new Map<string, number>()
   const rows: GuideRow[] = lines.map((line, idx) => {
@@ -148,7 +158,8 @@ export function analyzeGuideLines(params: {
     const suggestedId = invalid && !empty && !likelyHeader ? extractDrawingSuggestion(raw) : ''
     const aliasTarget =
       !invalid && aliases['part:' + id] && !previousItems.has(id) ? aliases['part:' + id] : ''
-    const isAutoRecognized = !invalid && !aliasTarget && dict.has(autoCode)
+    const autoMatch = !invalid && !aliasTarget ? matchAutoCategory(id, resolver) : null
+    const isAutoRecognized = !!autoMatch && dict.has(autoMatch.code)
     const hasCategoryOverride =
       !invalid &&
       !aliasTarget &&
@@ -162,7 +173,7 @@ export function analyzeGuideLines(params: {
         : ''
     const isCategoryOverridden =
       !invalid && !aliasTarget && !isAutoRecognized && !!manualCategory && dict.has(manualCategory)
-    const c = isAutoRecognized ? autoCode : isCategoryOverridden ? manualCategory : autoCode
+    const c = isAutoRecognized ? autoMatch!.code : isCategoryOverridden ? manualCategory : autoCode
 
     const flags: string[] = []
     const blockingReasons: string[] = []
@@ -217,9 +228,9 @@ export function analyzeGuideLines(params: {
     if (!invalid && !aliasTarget) {
       if (!dict.has(c)) {
         flags.push('未识别')
-        reviewReasons.push('第 5–7 位分类码未在总成分类库中，请核对图号或手动指定库内总成分类')
+        reviewReasons.push('未命中分类代号（第 5–7 位）或精确图号规则，请核对图号或手动指定库内总成分类')
       }
-      if (!/^[A-Z0-9]{4}\d{5}0000K$/.test(id)) {
+      if (autoMatch?.kind !== 'exact' && !/^[A-Z0-9]{4}\d{5}0000K$/.test(id)) {
         flags.push('格式待核')
         reviewReasons.push('非标准 14 位图号格式，请核对是否有漏字或后缀偏差')
       }
@@ -265,6 +276,8 @@ export function analyzeGuideLines(params: {
       autoCode,
       c,
       isAutoRecognized,
+      autoMatchKind: isAutoRecognized ? autoMatch?.kind : undefined,
+      matchedCode: isAutoRecognized ? autoMatch?.matchedCode : undefined,
       isCategoryOverridden,
       empty,
       invalid,

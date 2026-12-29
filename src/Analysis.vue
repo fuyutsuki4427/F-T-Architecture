@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { trace, notices } from '../server/engineering.ts'
-import { unique, pair, categoryCode, categoryMap } from '../server/domain.ts'
+import { unique, pair, categoryCode, categoryResolver } from '../server/domain.ts'
 import type { State } from '../server/domain.ts'
 const props = defineProps<{
   state: State
@@ -10,7 +10,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ view: [id: string] }>()
 const e = computed(() => props.state.engineering)
-const catMap = computed(() => categoryMap(props.state.partCategories))
+const catMap = computed(() => categoryResolver(props.state.dict, props.state.partCategories))
 const focus = ref<string[]>([]),
   expanded = ref<string[][]>([]),
   note = ref(''),

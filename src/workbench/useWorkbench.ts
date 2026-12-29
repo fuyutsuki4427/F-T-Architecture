@@ -14,9 +14,11 @@ import { vehicleIndex, linkMatches, type LinkFilter } from '../vehicleQuery.ts'
 import type ParameterPanel from '../ParameterPanel.vue'
 import { effective, notices } from '../../server/engineering.ts'
 import {
+  autoCategoryCode,
   categoryCode,
   categoryMap,
-  code,
+  categoryResolver,
+  matchAutoCategory,
   parse,
   applicable,
   demoCases,
@@ -54,8 +56,10 @@ export function createWorkbench() {
   const d = computed(() => state.value!)
   const dict = computed(() => new Map(d.value.dict.map((x) => [x.code, x])))
   const partCategories = computed(() => categoryMap(d.value.partCategories))
-  const partCode = (id: string) => categoryCode(id, partCategories.value)
-  const idx = computed(() => indexBoms(d.value.boms, partCategories.value))
+  const categoryRes = computed(() => categoryResolver(d.value.dict, d.value.partCategories))
+  const partCode = (id: string) => categoryCode(id, categoryRes.value)
+  const partAutoMatch = (id: string) => matchAutoCategory(id, categoryRes.value)
+  const idx = computed(() => indexBoms(d.value.boms, categoryRes.value))
   const checks = computed(() => new Map((d.value.partChecks ?? []).map((r) => [r.id, r.checks])))
   const partVersions = computed(() => new Map((d.value.partVersions ?? []).map((r) => [r.id, r.version])))
   const versionFilter = ref('*')
@@ -342,7 +346,7 @@ export function createWorkbench() {
       currentRules.value,
       idx.value,
       d.value.decisions,
-      partCategories.value,
+      categoryRes.value,
     ),
   )
   const effects = computed(() =>
@@ -352,7 +356,7 @@ export function createWorkbench() {
       currentRules.value,
       idx.value,
       d.value.decisions,
-      partCategories.value,
+      categoryRes.value,
     ),
   )
   const changes = computed(() => effects.value.changes)
@@ -403,7 +407,7 @@ export function createWorkbench() {
   const rowIndex = ref(-1)
   const limit = ref(100)
   const swapRules = computed(() =>
-    applicable(partCode(target.value), items.value, currentRules.value, partCategories.value).filter(
+    applicable(partCode(target.value), items.value, currentRules.value, categoryRes.value).filter(
       (r) => !r.parts?.length || r.parts.includes(target.value),
     ),
   )
@@ -609,8 +613,8 @@ export function createWorkbench() {
   }
 
   const comp = computed(() => {
-    const l = grouped(find(a.value)?.items || [], partCategories.value),
-      r = grouped(find(b.value)?.items || [], partCategories.value)
+    const l = grouped(find(a.value)?.items || [], categoryRes.value),
+      r = grouped(find(b.value)?.items || [], categoryRes.value)
     return unique([...l.keys(), ...r.keys()])
       .sort()
       .map((c) => {
@@ -695,13 +699,13 @@ export function createWorkbench() {
   const delta = computed(() => {
     const mergedCats = new Map(partCategories.value)
     for (const [partId, catCode] of Object.entries(partCategoryOverrides.value)) {
-      if (catCode && !dict.value.has(code(partId))) mergedCats.set(partId, catCode)
+      if (catCode && !autoCategoryCode(partId, categoryRes.value)) mergedCats.set(partId, catCode)
       else if (catCode === '') mergedCats.delete(partId)
     }
     return diff(
       previous.value?.items || [],
       guideRows.value.filter((x) => !x.invalid && !x.aliasTarget).map((x) => x.id),
-      mergedCats,
+      categoryResolver(d.value.dict, mergedCats),
     )
   })
   const review = ref(false)
@@ -895,6 +899,8 @@ export function createWorkbench() {
     module: string
     groupName?: string
     note?: string
+    extraCodes?: string[]
+    exactIds?: string[]
   }) {
     if (await change('saveCategory', payload, true)) {
       say(
@@ -963,7 +969,7 @@ export function createWorkbench() {
   )
 
   const options = computed(() =>
-    bundles(focus.value, items.value, currentRules.value, idx.value, partCategories.value)
+    bundles(focus.value, items.value, currentRules.value, idx.value, categoryRes.value)
       .map((t) => ({ ...t, refs: orderRefs(t.refs), local: sameCount(t.refs) }))
       .sort(
         (x, y) =>
@@ -1074,7 +1080,7 @@ export function createWorkbench() {
       partCode(id),
       arr,
       effective(d.value, targetTag.value, arr),
-      partCategories.value,
+      categoryRes.value,
     )
       .filter((r) => r.ruleId && (!r.parts?.length || r.parts.includes(id)))
       .map((r) => r.kind + ' · ' + r.check)
@@ -1261,6 +1267,8 @@ export function createWorkbench() {
     goImportStep,
     saveCategory,
     deleteCategory,
+    categoryRes,
+    partAutoMatch,
     editRule,
     addRule,
     decide,

@@ -1,4 +1,4 @@
-import { categoryCode, categoryMap, pair, unique, indexBoms, applicable } from './domain.ts'
+import { categoryCode, categoryResolver, pair, unique, indexBoms, applicable } from './domain.ts'
 import type { State, Rule, Bom, CategoryMap } from './domain.ts'
 import { platformIndex } from './platforms.ts'
 export type Field = { name: string; unit: string; mate: string; value: string }
@@ -96,7 +96,7 @@ export function trace(s: State, source: string, expanded: string[][] = []) {
     s.bindings.filter((b) => b.type === 'vehicle').map((b) => [b.key, b.platformId]),
   )
   const more = new Set(expanded.map((p) => p.join('|')))
-  const catMap = categoryMap(s.partCategories)
+  const catMap = categoryResolver(s.dict, s.partCategories)
   for (const b of s.boms) {
     if (!b.items.includes(source)) continue
     const platform = byVehicle.get(b.id) || ''
@@ -136,7 +136,7 @@ export function notices(
   includeArchive = false,
 ) {
   const e = s.engineering
-  const catMap = categoryMap(s.partCategories)
+  const catMap = categoryResolver(s.dict, s.partCategories)
   items = items.map((x) =>
     e.aliases && Object.prototype.hasOwnProperty.call(e.aliases, 'part:' + x) ? e.aliases['part:' + x] : x,
   )

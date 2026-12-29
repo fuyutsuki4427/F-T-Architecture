@@ -670,7 +670,13 @@ function relationLabel(resolvedPlatformId: string) {
             <td>
               <template v-if="!r.invalid && !r.aliasTarget">
                 <template v-if="r.isAutoRecognized">
-                  <div class="mono">{{ r.c }}</div>
+                  <div class="mono">
+                    {{ r.c }}
+                    <span v-if="r.autoMatchKind === 'exact'" class="tag green manual-cat-tag">精确图号</span>
+                    <span v-else-if="r.autoMatchKind === 'extra'" class="tag grey manual-cat-tag"
+                      >附加号 {{ r.matchedCode }}</span
+                    >
+                  </div>
                   <small>{{ name(r.c) }}</small>
                 </template>
                 <template v-else>

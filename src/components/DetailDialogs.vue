@@ -16,7 +16,7 @@ const {
   idx,
   checks,
   partVersions,
-  partCategories,
+  categoryRes,
   partCode,
   label,
   dialog,
@@ -271,7 +271,7 @@ const {
       <div v-for="(h, i) in history" :key="h.stamp + i" class="delta">
         {{ h.bom.id }} · {{ h.bom.version || '—' }} · {{ h.stamp }} UTC
         <small
-          v-for="(ch, ci) in diff(h.bom.items, (i ? history[i - 1].bom : detail).items, partCategories)"
+          v-for="(ch, ci) in diff(h.bom.items, (i ? history[i - 1].bom : detail).items, categoryRes)"
           :key="ci"
           >{{ ch.kind }} {{ ch.from.join('、') }} → {{ ch.to.join('、') }}</small
         >

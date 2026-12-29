@@ -285,3 +285,75 @@ test('unrecognized row clears 未识别 flag when manually assigned a library ca
   })
   assert.equal('partCategories' in stalePayload, false)
 })
+
+test('extraCodes and exactIds auto-recognize legacy assemblies without 未识别 or 格式待核 warnings', () => {
+  const customDict = new Map<string, Category>([
+    [
+      '960',
+      {
+        code: '960',
+        name: '随机工具及备件',
+        module: '附件与涂装',
+        groupName: '随机工具及备件',
+        note: '',
+        extraCodes: ['965'],
+        exactIds: ['FT250.49.001'],
+      },
+    ],
+    [
+      '311',
+      { code: '311', name: '前驱动桥总成', module: '底盘', groupName: '桥', note: '' },
+    ],
+  ])
+
+  const res = analyzeGuideLines({
+    lines: [
+      { key: 1, text: 'FT250.49.001' },
+      { key: 2, text: 'TA40965010000K' },
+      { key: 3, text: 'DM10311010000K' },
+    ],
+    dict: customDict,
+    activeParts: new Set(),
+    partVersions: new Map(),
+    partCategories: new Map(),
+    aliases: {},
+    previousItems: new Set(),
+    originFn: () => 'P1',
+    autoPlatformFn: () => 'P1',
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'FT250.49.001': '311', TA40965010000K: '311' },
+    reviewedKeys: {},
+  })
+
+  // FT250.49.001 matches 960 via exactIds: auto-recognized, no 未识别, no 格式待核
+  assert.equal(res.rows[0].c, '960')
+  assert.equal(res.rows[0].isAutoRecognized, true)
+  assert.equal(res.rows[0].autoMatchKind, 'exact')
+  assert.equal(res.rows[0].isCategoryOverridden, false)
+  assert.ok(!res.rows[0].flags.includes('未识别'))
+  assert.ok(!res.rows[0].flags.includes('格式待核'))
+
+  // TA40965010000K matches 960 via extraCodes: auto-recognized, triggers 同类多号 against row 1
+  assert.equal(res.rows[1].c, '960')
+  assert.equal(res.rows[1].isAutoRecognized, true)
+  assert.equal(res.rows[1].autoMatchKind, 'extra')
+  assert.equal(res.rows[1].matchedCode, '965')
+  assert.ok(!res.rows[1].flags.includes('未识别'))
+  assert.ok(res.rows[1].flags.includes('同类多号'))
+
+  // Neither auto-recognized row should emit partCategories override
+  const payload = buildImportPayload({
+    id: 'TEST-LEGACY',
+    platformId: 'P1',
+    modelId: null,
+    version: 'A',
+    rows: res.rows,
+    defaultPartVersion: 'A',
+    partVersionOverrides: {},
+    partPlatformOverrides: {},
+    partCategoryOverrides: { 'FT250.49.001': '311', TA40965010000K: '311' },
+  })
+  assert.equal('partCategories' in payload, false)
+})
