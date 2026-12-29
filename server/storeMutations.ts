@@ -18,6 +18,36 @@ function removeDoc(db: DatabaseSync, kind: string, key: string) {
   db.prepare('DELETE FROM docs WHERE kind=? AND key=?').run(kind, key)
 }
 
+function validateModel(db: DatabaseSync, id: unknown): number | null {
+  if (id === null) return null
+  if (
+    typeof id !== 'number' ||
+    !Number.isSafeInteger(id) ||
+    !db.prepare('SELECT 1 FROM parameters WHERE id=?').get(id)
+  )
+    throw Error('所选机型不存在')
+  return id
+}
+
+function modelOwner(db: DatabaseSync, code: string): number | null {
+  const row = db.prepare('SELECT model_id FROM model_codes WHERE code=?').get(code)
+  return row ? Number(row.model_id) : null
+}
+
+function bumpModel(db: DatabaseSync, id: number | null) {
+  if (id !== null) db.prepare('UPDATE parameters SET rev=rev+1 WHERE id=?').run(id)
+}
+
+function assignModel(db: DatabaseSync, code: string, modelId: number | null) {
+  const previous = modelOwner(db, code)
+  bumpModel(db, previous)
+  if (modelId === null) db.prepare('DELETE FROM model_codes WHERE code=?').run(code)
+  else {
+    db.prepare('INSERT OR REPLACE INTO model_codes(code, model_id) VALUES(?, ?)').run(code, modelId)
+    bumpModel(db, modelId)
+  }
+}
+
 export function assertPlatform(store: Store, id: string) {
   check(id === '' || (valid(id) && store.read('platforms', id)), '请选择已创建的平台')
   return id
@@ -85,8 +115,10 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
   check(valid(p.id), '整机编码仅支持英文、数字、点、下划线和短横线')
   check(!store.read('formerVehicle', p.id), '原编码已更正，请核实整机编码')
   check(
-    !db.prepare('SELECT 1 FROM parameters WHERE name=? COLLATE NOCASE AND name<>?').get(p.id, p.id),
-    '参数档案存在大小写冲突，请核实',
+    !db
+      .prepare('SELECT 1 FROM model_codes WHERE code=? COLLATE NOCASE AND code<>?')
+      .get(p.id, p.id),
+    '与已有整机唯一编码仅大小写不同',
   )
   check(
     !db
@@ -98,13 +130,15 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
   const original = editing ? p.original : p.id
   check(valid(original), '原整机编码无效')
   const prev: Bom = store.read('boms', original)
+  const previousModel = modelOwner(db, original)
+  const modelId = action !== 'retire' && 'modelId' in p ? validateModel(db, p.modelId) : undefined
   if (editing) {
     check(prev && p.confirmed === original, '请核对并确认原整机编码')
     assertPlatform(store, p.platformId)
     if (original !== p.id) {
       check(
         !store.read('boms', p.id) &&
-          !db.prepare('SELECT 1 FROM parameters WHERE name=?').get(p.id) &&
+          !db.prepare('SELECT 1 FROM model_codes WHERE code=?').get(p.id) &&
           !store.read('bindings', 'vehicle:' + p.id) &&
           !store.history(p.id).length,
         '整机编码已使用或已有历史，不能覆盖',
@@ -113,7 +147,8 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
       check(
         prev.version !== p.version ||
           JSON.stringify(prev.items) !== JSON.stringify(p.items) ||
-          (store.read('bindings', 'vehicle:' + original)?.platformId ?? '') !== p.platformId,
+          (store.read('bindings', 'vehicle:' + original)?.platformId ?? '') !== p.platformId ||
+          (modelId !== undefined && modelId !== previousModel),
         '没有修改内容',
       )
     }
@@ -133,7 +168,10 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
     )
   check(currentVersion(p.version), '当前版本仅允许 S、S转A、A')
   if (original !== p.id) {
-    db.prepare('UPDATE parameters SET name=?,rev=rev+1 WHERE name=?').run(p.id, original)
+    if (previousModel !== null) {
+      bumpModel(db, previousModel)
+      db.prepare('UPDATE model_codes SET code=? WHERE code=?').run(p.id, original)
+    }
     store.put('engineering', 'main', correct(store.state().engineering, original, p.id, true))
     store.put('formerVehicle', original, { id: p.id })
     removeDoc(db, 'boms', original)
@@ -142,6 +180,7 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
   }
   if ('platformId' in p && (editing || p.platformId)) store.bind('vehicle', p.id, p.platformId)
   store.put('boms', p.id, { id: p.id, items: p.items, version: p.version })
+  if (modelId !== undefined) assignModel(db, p.id, modelId)
 }
 
 export function applyStoreChange(
@@ -175,8 +214,22 @@ export function applyStoreChange(
         )
         store.bind(p.type, key, p.platformId)
       }
+    } else if (action === 'bindModel') {
+      const { codes } = p
+      check(
+        Array.isArray(codes) &&
+          codes.length >= 1 &&
+          codes.length <= 1500 &&
+          codes.every((c) => valid(c) && store.read('boms', c)),
+        '请选取 1 至 1500 个在产整机',
+      )
+      const modelId = validateModel(db, p.modelId)
+      for (const code of new Set<string>(codes)) assignModel(db, code, modelId)
     } else if (action === 'editPart') {
-      check(valid(p.original) && valid(p.id) && p.confirmed === p.original, '请核对并确认原总成图号')
+      check(
+        valid(p.original) && valid(p.id) && p.confirmed === p.original,
+        '请核对并确认原总成图号',
+      )
       editPartRecord(store, p)
     } else if (action === 'import' || action === 'retire' || action === 'editVehicle') {
       mutateVehicle(store, action, p)
@@ -222,11 +275,13 @@ export function applyStoreChange(
         valid(p.left) &&
           valid(p.right) &&
           (store.read('rules', pair(code(p.left), code(p.right))) ||
-            store.state().engineering.rules.some(
-              (r) =>
-                pair(r.a, r.b) === pair(code(p.left), code(p.right)) &&
-                r.parts.every((x) => x === p.left || x === p.right),
-            )) &&
+            store
+              .state()
+              .engineering.rules.some(
+                (r) =>
+                  pair(r.a, r.b) === pair(code(p.left), code(p.right)) &&
+                  r.parts.every((x) => x === p.left || x === p.right),
+              )) &&
           label(p.note, 500) &&
           states.includes(p.state),
         '需选择已关联的两个图号，并填写结论依据',

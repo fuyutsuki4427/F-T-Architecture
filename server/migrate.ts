@@ -55,16 +55,28 @@ try {
     ]),
   )
   const conflicts: string[] = []
-  for (const row of rows) {
+  const active = new Set(state.boms.map((b) => b.id))
+  const retired = new Set(
+    s.db
+      .prepare('SELECT DISTINCT id FROM history')
+      .all()
+      .map((r) => String(r.id))
+      .filter((id) => !active.has(id)),
+  )
+  const imported = rows.map((row) => {
     const id = known.get(similar(row.name))
     if (id && id !== row.name) conflicts.push('近似编码 ' + id + ' / ' + row.name)
     known.set(similar(row.name), row.name)
+    if (retired.has(row.name)) conflicts.push('停产历史冲突 ' + row.name)
     const binding = state.bindings.find((x) => x.type === 'vehicle' && x.key === row.name)
     const tag = state.platforms.find((x) => x.id === binding?.platformId)
     if (tag && row.platform && tagKey(row.platform) !== tagKey(tag.name))
       conflicts.push('平台冲突 ' + row.name + ' · ' + tag.name + ' / ' + row.platform)
-  }
-  const input = { rows, policy: 'reject' }
+    return active.has(row.name)
+      ? { ...row, ...(tag && !row.platform ? { platform: tag.name } : {}), codes: row.name }
+      : row
+  })
+  const input = { rows: imported, policy: 'reject' }
   const report = rows.length
     ? prepareBatch(s, { ...input, preview: true })
     : { plans: [], errors: [], added: 0 }
@@ -79,7 +91,8 @@ try {
     names.length,
   )
   for (const message of [...conflicts, ...report.errors]) console.error(message)
-  if (conflicts.length || report.errors.length) throw Error('存在冲突，未导入。请核实后使用新目录重试')
+  if (conflicts.length || report.errors.length)
+    throw Error('存在冲突，未导入。请核实后使用新目录重试')
   s.db.exec('BEGIN IMMEDIATE')
   try {
     if (rows.length) {
@@ -96,7 +109,8 @@ try {
         s.saveTag({ id: '', name, prefixes: [] })
         tags.add(tagKey(name))
       }
-    if (s.state().parameters.length !== state.parameters.length + rows.length) throw Error('计数不符')
+    if (s.state().parameters.length !== state.parameters.length + rows.length)
+      throw Error('计数不符')
     s.db.exec(flag ? 'UPDATE meta SET rev=rev+1;COMMIT' : 'ROLLBACK')
   } catch (err) {
     s.db.exec('ROLLBACK')

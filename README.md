@@ -1,6 +1,6 @@
 # T-Architecture
 
-拖拉机整机工程工作台 1.0.2 · 本机试用版。
+拖拉机整机工程工作台 1.1.0 · 本机试用版。
 
 - [整机参数库、接口档案、更改复核、关联发现、通用化与案例](docs/工程工作台.md)
 
@@ -54,4 +54,13 @@ TA / 165 为原创概念示意。参照 John Deere 6R 手册的整车比例、�
 
 ## 离线打包
 
-构建后将所用 Node.js 24.14.1 官方发行许可置于 work/NODE-LICENSE.txt，运行 python tools/package.py。打包白名单排除数据库及工作目录。ZIP 包含分类字典，请仅在授权范围流转。
+1. 完成构建和测试，将 Node.js 24.14.1 官方发行许可置于 `work/NODE-LICENSE.txt`。同版本重新打包前先留存需要回退的旧包。
+2. 运行 `python tools/package.py`，输出为 `dist/T-Architecture-1.1.0-Windows-x64.zip`。文档改动也需重新打包。ZIP 包含内部分类字典，不含业务数据库，仅限授权范围流转。
+3. 运行 `python tools/smoke.py`。脚本按 package.json 的版本选包，在临时目录验证 603 台模拟配置、两份三维模型、正式库隔离、写入与重启、历史记录和代理请求校验。
+4. 验证通过后，在 PowerShell 中执行下列命令生成同名校验文件。将 ZIP 和校验文件一起交付，保留校验值以区分同版本的不同构建。
+
+```powershell
+$zip = Get-Item -LiteralPath .\dist\T-Architecture-1.1.0-Windows-x64.zip
+$hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+"$hash  $($zip.Name)" | Set-Content -LiteralPath ($zip.FullName + '.sha256') -Encoding ascii
+```

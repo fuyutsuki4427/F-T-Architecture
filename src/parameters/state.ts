@@ -9,7 +9,20 @@ export type Row = Record<string, string>
 export interface Machine {
   id: number
   rev: number
+  codes: string[]
   data: Row
+}
+export function numericValue(raw?: string): number | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const plain = Number(trimmed)
+  if (Number.isFinite(plain)) return plain
+  const stripped = trimmed.replace(/[（(][^）)]*[）)]/g, ' ')
+  const m = stripped.match(/\d+(?:\.\d+)?/) ?? trimmed.match(/\d+(?:\.\d+)?/)
+  if (!m) return null
+  const n = Number(m[0])
+  return Number.isFinite(n) ? n : null
 }
 export type Rule = { key: string; op: string; a: string; b: string; hard: boolean; weight: number }
 export type Hit = {
@@ -62,7 +75,7 @@ export const rules = ref<Rule[]>([]),
   filterError = ref(''),
   scoreError = ref('')
 export const fixedKeys = ['platform', 'name']
-const savedKeys = JSON.parse(localStorage.getItem('columns') || 'null')
+const savedKeys = JSON.parse(localStorage.getItem('columns-v2') || 'null')
 export const visible = ref(
   Array.isArray(savedKeys)
     ? allKeys.filter((key) => fixedKeys.includes(key) || savedKeys.includes(key))
@@ -98,7 +111,10 @@ export function inspect(m: Machine) {
 export function edit(m?: Machine, copy = false) {
   editing.value = copy ? undefined : m
   draft.value = m ? { ...m.data } : {}
-  if (copy) draft.value.name = ''
+  if (copy) {
+    draft.value.name = ''
+    draft.value.codes = ''
+  }
   open('edit')
 }
 export function askDelete(rows: Machine[]) {
@@ -154,7 +170,7 @@ watch(
       sortKey.value = ''
       current.value = 1
     }
-    localStorage.setItem('columns', JSON.stringify(keys))
+    localStorage.setItem('columns-v2', JSON.stringify(keys))
   },
   { deep: true },
 )
@@ -222,15 +238,16 @@ export async function score() {
 }
 export const results = computed(() => {
   const index = vehicles.value
-  const match = index.search(q.value)
+  const match = index.searchModel(q.value)
   const rows = matches.value
     .map((m) => byId.value.get(m.id)!)
     .filter((m) => {
       if (!m) return false
       const { name, platform } = m.data
+      const linkedBoms = index.modelBoms.get(name) ?? []
       return (
-        (!queryIds.value || queryIds.value.has(name)) &&
-        linkMatches(listFilter.value, index.lists.has(name)) &&
+        (!queryIds.value || (m.codes ?? []).some((c) => queryIds.value!.has(c))) &&
+        linkMatches(listFilter.value, linkedBoms.length > 0) &&
         (platformFilter.value === null || platformFilter.value === (platform || '')) &&
         match(name)
       )
@@ -247,10 +264,12 @@ export const results = computed(() => {
       const x = values.get(a.id),
         y = values.get(b.id)
       if (!x || !y) return Number(!x) - Number(!y)
-      return (
-        (text ? collator.compare(x, y) : parseFloat(x) - parseFloat(y)) *
-        (ascending.value ? 1 : -1)
-      )
+      if (!text) {
+        const nx = numericValue(x),
+          ny = numericValue(y)
+        if (nx !== null && ny !== null && nx !== ny) return (nx - ny) * (ascending.value ? 1 : -1)
+      }
+      return collator.compare(x, y) * (ascending.value ? 1 : -1)
     })
   }
   return rows

@@ -9,37 +9,44 @@ export { calculate, prepareBatch }
 
 export function initParameters(s: Store) {
   const db = s.db
-  db.exec(`CREATE TABLE IF NOT EXISTS parameters(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,rev INTEGER NOT NULL DEFAULT 1,body TEXT NOT NULL);
- CREATE TRIGGER IF NOT EXISTS vehicle_tag_insert AFTER INSERT ON docs WHEN NEW.kind='bindings' AND substr(NEW.key,1,8)='vehicle:' BEGIN UPDATE parameters SET rev=rev+1 WHERE name=substr(NEW.key,9); END;
- CREATE TRIGGER IF NOT EXISTS vehicle_tag_delete AFTER DELETE ON docs WHEN OLD.kind='bindings' AND substr(OLD.key,1,8)='vehicle:' BEGIN UPDATE parameters SET rev=rev+1 WHERE name=substr(OLD.key,9); END;`)
-  if (!s.demo || s.read('migration', 'parameters1')) return
   db.exec('BEGIN IMMEDIATE')
   try {
-    const samples: Row[] = JSON.parse(readFileSync(new URL('examples.json', import.meta.url), 'utf8'))
-    const add = db.prepare('INSERT OR IGNORE INTO parameters(name,body) VALUES(?,?)')
-    for (const { name, platform, ...data } of samples) {
-      add.run(name, JSON.stringify(data))
-      if (platform && !s.read('bindings', 'vehicle:' + name)) {
-        const tag = s.db
-          .prepare("SELECT key,body FROM docs WHERE kind='platforms'")
-          .all()
-          .find((row) => tagKey(JSON.parse(String(row.body)).name) === tagKey(platform))
-        const id = tag ? String(tag.key) : s.saveTag({ id: '', name: platform, prefixes: [] }).id
-        s.bind('vehicle', name, id)
-      }
+    db.exec(`CREATE TABLE IF NOT EXISTS parameters(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      rev INTEGER NOT NULL DEFAULT 1,
+      body TEXT NOT NULL
+    )`)
+    if (
+      !db
+        .prepare('PRAGMA table_info(parameters)')
+        .all()
+        .some((c) => c.name === 'platform_id')
+    )
+      db.exec("ALTER TABLE parameters ADD COLUMN platform_id TEXT NOT NULL DEFAULT ''")
+    db.exec(`CREATE TABLE IF NOT EXISTS model_codes(
+      code TEXT PRIMARY KEY,
+      model_id INTEGER NOT NULL REFERENCES parameters(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_model_codes_model ON model_codes(model_id);
+    DROP TRIGGER IF EXISTS vehicle_tag_insert;
+    DROP TRIGGER IF EXISTS vehicle_tag_delete;`)
+    if (!s.read('migration', 'modelHierarchyV1')) {
+      db.exec(`
+        UPDATE parameters AS p SET platform_id=COALESCE((
+          SELECT json_extract(b.body,'$.platformId')
+          FROM docs b WHERE b.kind='bindings' AND b.key='vehicle:'||p.name
+        ), p.platform_id);
+        DELETE FROM docs AS b WHERE b.kind='bindings' AND substr(b.key,1,8)='vehicle:'
+          AND NOT EXISTS (SELECT 1 FROM docs v WHERE v.kind='boms' AND v.key=substr(b.key,9))
+          AND NOT EXISTS (SELECT 1 FROM history h WHERE h.id=substr(b.key,9));
+        INSERT OR IGNORE INTO model_codes(code, model_id)
+          SELECT p.name, p.id FROM parameters p JOIN docs b ON b.kind='boms' AND b.key=p.name
+          WHERE NOT EXISTS (SELECT 1 FROM model_codes c WHERE c.model_id=p.id);
+      `)
+      s.put('migration', 'modelHierarchyV1', { done: true })
     }
-    // Minimal paired demos without inventing powertrain specifications.
-    for (const id of ['SIM-A-0001', 'SIM-ROPS', 'SIM-EV-CAB', 'SIM-EV-ROPS'])
-      if (s.read('boms', id))
-        add.run(
-          id,
-          JSON.stringify({
-            cab: id.includes('ROPS') ? '安全架' : '驾驶室',
-            engine: id.includes('EV') ? '纯电' : '柴油',
-            source: '模拟数据 · 整机联查示例',
-          }),
-        )
-    s.put('migration', 'parameters1', { done: true })
+    if (s.demo && !s.read('migration', 'parameters1')) seedParameters(s)
     db.exec('COMMIT')
   } catch (e) {
     db.exec('ROLLBACK')
@@ -47,23 +54,75 @@ export function initParameters(s: Store) {
   }
 }
 
+function seedParameters(s: Store) {
+  const db = s.db
+  const samples: Row[] = JSON.parse(readFileSync(new URL('examples.json', import.meta.url), 'utf8'))
+  const add = db.prepare('INSERT OR IGNORE INTO parameters(name,body,platform_id) VALUES(?,?,?)')
+  const tags = new Map(
+    db
+      .prepare("SELECT key,body FROM docs WHERE kind='platforms'")
+      .all()
+      .map((r) => [tagKey(JSON.parse(String(r.body)).name), String(r.key)]),
+  )
+  for (const { name, platform, ...data } of samples) {
+    let id = platform ? tags.get(tagKey(platform)) : undefined
+    if (platform && !id) {
+      id = s.saveTag({ id: '', name: platform, prefixes: [] }).id
+      tags.set(tagKey(platform), id)
+    }
+    add.run(name, JSON.stringify(data), id ?? '')
+  }
+  const link = db.prepare(
+    'INSERT OR IGNORE INTO model_codes(code, model_id) SELECT name, id FROM parameters WHERE name=?',
+  )
+  for (const id of ['SIM-A-0001', 'SIM-ROPS', 'SIM-EV-CAB', 'SIM-EV-ROPS']) {
+    if (!s.read('boms', id)) continue
+    const platformId = s.read('bindings', 'vehicle:' + id)?.platformId ?? ''
+    add.run(
+      id,
+      JSON.stringify({
+        cab: id.includes('ROPS') ? '安全架' : '驾驶室',
+        engine: id.includes('EV') ? '纯电' : '柴油',
+        source: '模拟数据 · 整机联查示例',
+      }),
+      platformId,
+    )
+    link.run(id)
+  }
+  s.put('migration', 'parameters1', { done: true })
+}
+
 export function machines(s: Store): Machine[] {
+  const byModel = new Map<number, string[]>()
+  for (const { code, model_id } of s.db
+    .prepare('SELECT code, model_id FROM model_codes ORDER BY code')
+    .all()) {
+    const id = Number(model_id)
+    const codes = byModel.get(id)
+    if (codes) codes.push(String(code))
+    else byModel.set(id, [String(code)])
+  }
   return s.db
     .prepare(
       `SELECT p.*,json_extract(t.body,'$.name') as platform FROM parameters p
- LEFT JOIN docs b ON b.kind='bindings' AND b.key='vehicle:'||p.name
- LEFT JOIN docs t ON t.kind='platforms' AND json_extract(b.body,'$.platformId')=t.key ORDER BY p.id DESC`,
+ LEFT JOIN docs t ON t.kind='platforms' AND t.key=p.platform_id ORDER BY p.id DESC`,
     )
     .all()
-    .map((r) => ({
-      id: Number(r.id),
-      rev: Number(r.rev),
-      data: {
-        ...JSON.parse(String(r.body)),
-        name: r.name,
-        ...(r.platform ? { platform: r.platform } : {}),
-      },
-    }))
+    .map((r) => {
+      const id = Number(r.id)
+      const codes = byModel.get(id) ?? []
+      return {
+        id,
+        rev: Number(r.rev),
+        codes,
+        data: {
+          ...JSON.parse(String(r.body)),
+          name: r.name,
+          ...(r.platform ? { platform: r.platform } : {}),
+          ...(codes.length ? { codes: codes.join(', ') } : {}),
+        },
+      }
+    })
 }
 
 export function parameterRequest(s: Store, action: string, p: any) {
@@ -84,8 +143,8 @@ export function parameterRequest(s: Store, action: string, p: any) {
     if (action === 'remove') {
       const selected = pick(machines(s), p.keys)
       for (const m of selected) {
+        db.prepare('DELETE FROM model_codes WHERE model_id=?').run(m.id)
         db.prepare('DELETE FROM parameters WHERE id=?').run(m.id)
-        if (!s.read('boms', m.data.name)) s.bind('vehicle', m.data.name, '')
       }
       db.exec('UPDATE meta SET rev=rev+1; COMMIT')
       return true

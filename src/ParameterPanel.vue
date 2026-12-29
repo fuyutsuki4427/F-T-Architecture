@@ -14,7 +14,7 @@ const emit = defineEmits<{
 }>()
 defineExpose({
   inspectVehicle(id: string) {
-    const m = db.value.find((m) => m.data.name === id)
+    const m = db.value.find((m) => (m.codes ?? []).includes(id))
     if (!m) return false
     inspect(m)
     return true

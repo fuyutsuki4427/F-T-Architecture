@@ -4,18 +4,21 @@ import fields from '../src/parameters/fields.json' with { type: 'json' }
 import { libraryRows, libraryValues, sourceKey, tireValues } from '../src/parameters/libraryRows.ts'
 
 test('the vertical library covers every field and drops empty groups after customization', () => {
+  assert.equal(fields.length, 54)
+  assert.equal(new Set(fields.map((f) => f.key)).size, 54)
+  assert.equal(fields.find((f) => f.key === 'name')?.label, '机型')
+  assert.equal(fields.find((f) => f.key === 'codes')?.label, '整机唯一编码')
   const rows = libraryRows(fields, false).flatMap((system) =>
     system.sections.flatMap((section) => section.rows),
   )
   const keys = rows.flatMap((row) => row.headings.map((heading) => sourceKey(heading.key)))
   assert.deepEqual(new Set(['name', 'platform', ...keys]), new Set(fields.map((f) => f.key)))
-  assert.deepEqual(
-    rows.slice(0, 3).map((row) => row.key),
-    ['power', 'source', 'engineName'],
-  )
-  const data = { brand: '青禾动力', engine: 'AR4-120', power: '0' }
-  assert.equal(libraryValues(data).engineName, '青禾动力 / AR4-120')
+  for (const key of ['power', 'source', 'engineName'])
+    assert.ok(rows.some((row) => row.key === key))
+  const data = { brand: 'TEST-品牌', engine: 'TEST-ENGINE', power: '0', codes: 'TEST-1, TEST-2' }
+  assert.equal(libraryValues(data).engineName, 'TEST-品牌 / TEST-ENGINE')
   assert.equal(libraryValues(data).power, '0')
+  assert.equal(libraryValues(data).codes, 'TEST-1, TEST-2')
 
   const visible = fields.filter((f) => ['engine', 'width', 'height'].includes(f.key))
   const groups = libraryRows(visible, false)

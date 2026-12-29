@@ -126,8 +126,8 @@ pub fn write(rows: &[Row], keys: &[String], mode: &str) -> Result<Vec<u8>> {
                 ((i + 1) as u32, j as u16)
             };
             let format = if r.is_multiple_of(2) { &zebra } else { &normal };
-            if f.kind == "number" {
-                ws.write_number_with_format(r, c, v.parse::<f64>().map_err(error)?, format)
+            if let ("number", Ok(n)) = (f.kind.as_str(), v.parse::<f64>()) {
+                ws.write_number_with_format(r, c, n, format)
                     .map_err(error)?;
             } else {
                 ws.write_string_with_format(r, c, v, format)
@@ -147,11 +147,12 @@ pub fn write(rows: &[Row], keys: &[String], mode: &str) -> Result<Vec<u8>> {
             .set_column_width(0, 98)
             .map_err(error)?;
         for (i, s) in [
-            "请在首张工作表中填写，每行一个机型。机型唯一且必填，其他参数均可留空。",
+            "请在首张工作表中填写，每行一个机型。“机型”填写机型名称，唯一且必填。",
+            "“整机唯一编码”为独立选填列，可填写多个编码，用逗号或换行分隔。",
             "平台可选。填写新平台名称会在写入时创建，同名平台自动复用。增量补空不会覆盖已填写的内容。",
-            "未知请留空，零表示已确认数值为零。请严格按表头单位填写，数值列不要带单位。",
+            "未知请留空，零表示已确认数值为零。请按表头单位填写，数值可保留工程标注。",
             "速度和轮距可填单值、连续区间及多组值，例如 1200, 1300-1600。请将这些列设为文本。",
-            "档位示例 16F+8R。轮胎示例 前 12.4-24 / 后 16.9-34。机型请填写完整的整机唯一编码。",
+            "档位示例 16F+8R。轮胎示例 前 12.4-24 / 后 16.9-34。",
             "请使用静态值，公式请粘贴为值。导入时可映射其他列名。",
         ]
         .iter()

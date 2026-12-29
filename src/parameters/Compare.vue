@@ -24,8 +24,18 @@ const rows = computed(() =>
     (f) => f.key !== 'name' && (!diffOnly.value || differs(f.key)),
   ),
 )
+const firstBom = (m?: (typeof selected.value)[number]) =>
+  (m?.codes ?? []).find((c) => bomIds.value.has(c))
+function pureNumber(value?: string) {
+  if (!value) return null
+  const n = Number(value.trim())
+  return Number.isFinite(n) ? n : null
+}
 function delta(k: string, value: string) {
-  const diff = Number(value) - Number(selected.value[0].data[k])
+  const a = pureNumber(value),
+    b = pureNumber(selected.value[0]?.data[k])
+  if (a === null || b === null) return ''
+  const diff = a - b
   return (diff > 0 ? '+' : '') + Number(diff.toFixed(6))
 }
 </script>
@@ -75,8 +85,8 @@ function delta(k: string, value: string) {
               <div class="row">
                 <button
                   class="link"
-                  v-if="i && bomIds.has(m.data.name) && bomIds.has(selected[0].data.name)"
-                  @click="navigate(selected[0].data.name, 'compare', m.data.name)"
+                  v-if="i && firstBom(m) && firstBom(selected[0])"
+                  @click="navigate(firstBom(selected[0])!, 'compare', firstBom(m)!)"
                 >
                   对比清单</button
                 ><button class="link" @click="inspect(m)">{{ m.data.name }}</button>
@@ -109,8 +119,13 @@ function delta(k: string, value: string) {
               {{ m.data[f.key] ?? '—' }}
               <small
                 class="delta"
-                v-if="useDelta && j && f.kind === 'number' && m.data[f.key] && selected[0].data[f.key]"
-                >{{ delta(f.key, m.data[f.key]) }}</small
+                v-if="
+                  useDelta &&
+                  j &&
+                  f.kind === 'number' &&
+                  delta(f.key, m.data[f.key] || '')
+                "
+                >{{ delta(f.key, m.data[f.key] || '') }}</small
               >
             </td>
           </tr>

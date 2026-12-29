@@ -115,11 +115,17 @@ fn evaluate(row: &Row, r: &Rule) -> Result<Detail> {
         _ => (),
     }
     let spans = if field(&r.key)?.kind == "range" {
-        intervals(v)?
+        intervals(v).unwrap_or_else(|_| numeric_spans(v))
     } else {
-        let n = bound(v)?;
-        vec![(n, n)]
+        bound(v).map_or_else(|_| numeric_spans(v), |n| vec![(n, n)])
     };
+    if spans.is_empty() {
+        return Ok(Detail {
+            pass: false,
+            points: 0.0,
+            reason: "参数非纯数值".into(),
+        });
+    }
     let low = if a.is_empty() { 0. } else { bound(&a)? };
     let high = if r.b.trim().is_empty() {
         f64::INFINITY

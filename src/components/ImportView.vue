@@ -30,6 +30,14 @@ const {
       <h2>粘贴单台整机清单</h2>
       <p class="muted">从 PLM 导出表格中复制一列纯图号，不含标题、版本和路径，每行一件。</p>
       <label>整机唯一编码<input v-model.trim="form.id" placeholder="例如 TEST-001" /></label>
+      <label
+        >所属机型（选填）<select v-model="form.modelId" :disabled="busy">
+          <option :value="null">暂不归属机型</option>
+          <option v-for="m in d.parameters" :key="m.id" :value="m.id">
+            {{ m.data.name }}{{ m.data.platform ? ' · ' + m.data.platform : '' }}
+          </option>
+        </select></label
+      >
       <b>整机所属平台</b
       ><PlatformPicker
         :busy="busy"

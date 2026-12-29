@@ -37,19 +37,52 @@ const normalized = (text: string) =>
     .replace(/\s/g, '')
 function match(text: string) {
   const alias: Row = {
-    整机唯一编码: 'name',
-    整机编码: 'name',
+    整机唯一编码: 'codes',
+    整机编码: 'codes',
+    唯一编码: 'codes',
+    编码: 'codes',
     平台名称: 'platform',
     所属平台: 'platform',
+    功率范围ps: 'powerRange',
+    '功率范围(ps)': 'powerRange',
+    功率: 'power',
+    标定功率hp: 'power',
+    '标定功率(hp)': 'power',
     品牌: 'brand',
     发动机: 'engine',
     型号: 'name',
     机型名称: 'name',
+    排量l: 'volume',
+    '标定转速r/min': 'rpm',
+    '最大扭矩n.m': 'torque',
+    燃油箱l: 'fuelTank',
+    '速度km/h': 'speed',
+    'pto控制方式/转速r/min': 'pto',
+    常用轮胎配置: 'tires',
+    液压系统: 'hydraulicType',
+    提升力610mmkg: 'lift610',
+    提升力悬挂点kg: 'liftPointKg',
+    '液压输出l/min': 'flow',
+    '可持续液压流量l/min': 'continuousFlow',
+    系统压力bar: 'systemPressure',
     驾驶室: 'cab',
+    '驾驶室/安全架': 'cab',
+    结构质量kg: 'mass',
+    最小使用质量kg: 'minMass',
+    最大使用质量kg: 'maxMass',
+    最大承载质量kg: 'maxLoadMass',
+    轴距mm: 'base',
+    前轮轮距mm: 'front',
+    后轮轮距mm: 'rear',
+    转向圆半径m: 'radius',
+    长mm: 'length',
+    宽mm: 'width',
+    高mm: 'height',
   }
+  const norm = normalized(text)
   return (
-    fields.find((f) => [f.key, f.label, title(f)].some((t) => normalized(t) === normalized(text)))
-      ?.key ?? (Object.prototype.hasOwnProperty.call(alias, text.trim()) ? alias[text.trim()] : '')
+    fields.find((f) => [f.key, f.label, title(f)].some((t) => normalized(t) === norm))?.key ??
+    (Object.prototype.hasOwnProperty.call(alias, norm) ? alias[norm] : '')
   )
 }
 function load(data: string[][], name: string) {

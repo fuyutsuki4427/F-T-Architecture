@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 export type Row = Record<string, string>
-export type Machine = { id: number; rev: number; data: Row }
+export type Machine = {
+  id: number
+  rev: number
+  codes: string[]
+  data: Row
+}
 export type Key = [number, number]
 export type Batch = {
   rows: Row[]

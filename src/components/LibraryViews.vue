@@ -47,6 +47,7 @@ const {
   vehicleTag,
   origin,
   beginBind,
+  beginBindModel,
 } = useWorkbench()
 </script>
 <template>
@@ -95,6 +96,12 @@ const {
       >
         批量标注 ({{ selectedRows.length }})
       </button>
+      <button
+        v-if="page === 1 && selectedRows.length"
+        @click="beginBindModel(selectedRows)"
+      >
+        归属机型 ({{ selectedRows.length }})
+      </button>
       <template v-if="page === 1">
         <select v-model="paramStatus" aria-label="参数状态">
           <option value="all">全部参数状态</option>
@@ -137,6 +144,7 @@ const {
               />
             </th>
             <th>整机唯一编码</th>
+            <th>所属机型</th>
             <th>所属平台</th>
             <th>当前版本</th>
             <th>总成行数</th>
@@ -155,6 +163,11 @@ const {
               />
             </td>
             <td class="mono">{{ v.id }}</td>
+            <td>
+              <button class="labelTag" @click.stop="beginBindModel([v.id])">
+                {{ vehicles.parameters.get(v.id)?.data.name || '未归属机型' }}
+              </button>
+            </td>
             <td>
               <button class="labelTag" @click.stop="beginBind('vehicle', [v.id])">
                 <Tag />{{ tagName(vehicleTag(v.id)) }}

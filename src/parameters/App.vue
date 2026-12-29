@@ -67,10 +67,8 @@ import {
   allKeys,
 } from './state'
 const props = defineProps<{ vehicle: string; platform: string; root: HTMLElement }>()
-const linkedDraft = ref(false)
-watch(modal, (v) => {
-  if (v !== 'edit') linkedDraft.value = false
-})
+const activeCodes = computed(() => active.value?.codes ?? [])
+const activeLinkedCodes = computed(() => activeCodes.value.filter((c) => bomIds.value.has(c)))
 const fieldById = (id: string) => props.root.querySelector<HTMLElement>('#' + id)
 const nav = [
   ['参数查询', TableProperties],
@@ -163,7 +161,6 @@ function save() {
       throw Error('请填写新平台名称，或切回选择已有平台')
     const plan = await saveBatch([draft.value], 'reject', true, editing.value)
     if (plan.errors.length) throw Error(plan.errors[0])
-    const id = editing.value?.data.name
     if (
       !confirm(
         '确认' +
@@ -175,14 +172,12 @@ function save() {
       )
     )
       return
-    const confirmed = id && id !== draft.value.name ? prompt('请输入原机型编码确认更正') || '' : ''
     const r = await saveBatch(
       [draft.value],
       'reject',
       false,
       editing.value,
       plan.plans.map((p) => p.version),
-      confirmed,
     )
     if (r.errors.length) throw Error(r.errors[0].replace(/^第 1 行 · /, ''))
     await refresh()
@@ -200,12 +195,11 @@ onMounted(() =>
   guard(async () => {
     await refresh()
     if (props.vehicle) {
-      const m = db.value.find((x) => x.data.name === props.vehicle)
+      const m = db.value.find((x) => (x.codes ?? []).includes(props.vehicle))
       if (m) inspect(m)
       else {
         edit()
-        linkedDraft.value = true
-        draft.value.name = props.vehicle
+        draft.value.codes = props.vehicle
         draft.value.platform = props.platform
       }
     } else {
@@ -287,19 +281,28 @@ function applyColumns() {
         <div class="hint">
           {{
             modal === 'edit'
-              ? '机型使用整机唯一编码。数值不带单位，未知留空，零值请填 0。'
+              ? '机型与整机唯一编码已分离：同一机型下可填写多个整机唯一编码（逗号、顿号或换行分隔）。纯数值不带单位，工程多值或工况说明可原样填写。'
               : '— 表示未填写。各数值按原始单位展示。'
           }}
         </div>
-        <div class="linked-info row" v-if="modal === 'detail' && active">
-          <template v-if="bomIds.has(active.data.name)"
-            >在产清单 · 当前版本 {{ bomIds.get(active.data.name)?.version || '待核实' }} ·
-            {{ bomIds.get(active.data.name)?.items.length }} 行总成
-            <button class="link" @click="navigate(active.data.name, 'bom')">
-              查看清单及历史
-            </button></template
-          >
-          <template v-else>暂无在产清单 · 可按本机编码补录</template>
+        <div class="linked-info" v-if="modal === 'detail' && active">
+          <div class="row" style="flex-wrap: wrap; gap: 6px 10px">
+            <strong>下级整机唯一编码（{{ activeCodes.length }}）</strong>
+            <span v-if="!activeCodes.length" class="muted"
+              >暂未关联整机唯一编码 · 点击「编辑」录入编码，或在整机资源库归属到此机型</span
+            >
+            <template v-for="c in activeCodes" :key="c">
+              <span class="pill" v-if="bomIds.has(c)">
+                {{ c }} · {{ bomIds.get(c)?.version || '待核实' }}（{{ bomIds.get(c)?.items.length }} 行）
+                <button class="link" @click="navigate(c, 'bom')">清单</button>
+                <button class="link" @click="navigate(c, 'plan')">方案</button>
+              </span>
+              <span class="pill amber" v-else>
+                {{ c }} · 待补清单
+                <button class="link" @click="navigate(c, 'import')">补录</button>
+              </span>
+            </template>
+          </div>
         </div>
         <div class="scroll content grow">
           <section v-for="g in groups" class="entry">
@@ -332,14 +335,17 @@ function applyColumns() {
                 </div>
                 <label v-else-if="modal === 'edit'"
                   >{{ title(f) }}<b v-if="f.key === 'name'" class="bad"> *</b>
-                  <textarea v-if="f.key === 'note'" rows="2" v-model="draft[f.key]" />
+                  <textarea
+                    v-if="f.key === 'note' || f.key === 'codes'"
+                    :id="'edit-' + f.key"
+                    rows="2"
+                    v-model="draft[f.key]"
+                    :placeholder="f.hint"
+                  />
                   <input
                     v-else
                     :id="'edit-' + f.key"
                     v-model="draft[f.key]"
-                    :readonly="
-                      f.key === 'name' && (editing ? bomIds.has(editing.data.name) : linkedDraft)
-                    "
                     :list="f.kind === 'text' && f.key !== 'name' ? f.key : undefined"
                     :placeholder="f.hint"
                     :maxlength="f.key === 'name' ? 128 : 2000"
@@ -359,13 +365,16 @@ function applyColumns() {
           ><button class="primary" @click="save" :disabled="busy"><Check />保存机型</button>
         </footer>
         <footer class="row actions" v-else-if="active">
-          <button v-if="bomIds.has(active.data.name)" @click="showResources([active.data.name])">
-            定位整机
+          <button v-if="activeLinkedCodes.length" @click="showResources(activeLinkedCodes)">
+            定位整机（{{ activeLinkedCodes.length }}）
           </button>
-          <button v-if="bomIds.has(active.data.name)" @click="navigate(active.data.name, 'plan')">
+          <button v-if="activeLinkedCodes.length === 1" @click="navigate(activeLinkedCodes[0], 'plan')">
             创建方案
           </button>
-          <button v-if="!bomIds.has(active.data.name)" @click="navigate(active.data.name, 'import')">
+          <button
+            v-if="activeCodes.length && !activeLinkedCodes.length"
+            @click="navigate(activeCodes[0], 'import')"
+          >
             补录清单
           </button>
           <button class="icon bad" title="删除参数" @click="askDelete([active])"><Trash2 /></button>
@@ -467,10 +476,11 @@ function applyColumns() {
           <p>{{ path }}</p>
           <p>本地库离线保存。请关闭程序后复制数据库文件备份。模拟库与正式库分开保存。</p>
           <template v-if="modal === 'help'">
-            <h4>录入与反查</h4>
+            <h4>机型与整机唯一编码</h4>
             <p>
-              请使用与整机清单一致的唯一编码，记录来源与测量口径。快捷键 Ctrl + K
-              搜索整机编码、全部参数及在产清单中的总成号，空格分隔的关键词须同时命中。组合筛选各项也须同时满足。
+              「机型」为上级技术参数档案，「整机唯一编码」为下级具体整机配置，一个机型可关联多个整机唯一编码（与整机资源库中的
+              BOM 清单对应）。快捷键 Ctrl + K
+              可同时搜索机型、整机唯一编码、全部参数及在产清单中的总成号，空格分隔的关键词须同时命中。
             </p>
             <p>
               速度与轮距支持多值，如 1200,

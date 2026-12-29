@@ -24,6 +24,7 @@ export function activeParts(db: DatabaseSync) {
 export function initStoreSchema(store: Store) {
   const { db, demo } = store
   db.exec(`PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;
+   PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS meta(demo INTEGER,rev INTEGER);
    CREATE TABLE IF NOT EXISTS docs(kind TEXT,key TEXT,body TEXT,PRIMARY KEY(kind,key));
    CREATE TABLE IF NOT EXISTS history(id TEXT,seq INTEGER PRIMARY KEY,stamp TEXT,body TEXT);`)

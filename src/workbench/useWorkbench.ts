@@ -82,7 +82,9 @@ export function createWorkbench() {
   const history = ref<{ stamp: string; bom: Bom }[]>([]),
     detail = ref<Bom>()
   const rule = ref<Rule>({ a: '311', b: '312', kind: '安装', check: '' })
-  const form = ref({ id: '', version: '', raw: '' })
+  const form = ref({ id: '', version: '', raw: '', modelId: null as number | null })
+  const modelAssign = ref<number | null>(null)
+  const modelAssignCodes = ref<string[]>([])
   const editing = ref<Bom | string>()
   const planPinned = ref(false)
   const planScope = ref('')
@@ -173,7 +175,31 @@ export function createWorkbench() {
     pop(typeof resource === 'string' ? '修改总成' : '修改整机')
   }
 
-  async function saveResource(payload: { original: string; id: string; platformId: string }) {
+  function beginBindModel(codes: string[]) {
+    modelAssignCodes.value = codes
+    const firstParent = codes.length === 1 ? vehicles.value.parameters.get(codes[0]) : undefined
+    modelAssign.value = firstParent?.id ?? null
+    pop('归属机型')
+  }
+
+  async function bindModel() {
+    if (
+      await change('bindModel', {
+        modelId: modelAssign.value,
+        codes: modelAssignCodes.value,
+      })
+    ) {
+      selectedRows.value = []
+      say(modelAssign.value ? '已更新整机所属机型' : '已解除整机机型归属')
+    }
+  }
+
+  async function saveResource(payload: {
+    original: string
+    id: string
+    platformId: string
+    modelId?: number | null
+  }) {
     const vehicle = typeof editing.value !== 'string'
     const { original, id, platformId } = payload
     if (!(await change(vehicle ? 'editVehicle' : 'editPart', payload))) return
@@ -183,6 +209,7 @@ export function createWorkbench() {
       if (form.value.id === original) {
         form.value.id = id
         importTag.value = platformId
+        if ('modelId' in payload) form.value.modelId = payload.modelId ?? null
       }
     }
     selectedRows.value = []
@@ -593,12 +620,13 @@ export function createWorkbench() {
       await change('import', {
         id: f.id,
         platformId: importTag.value,
+        modelId: f.modelId,
         version: f.version,
         items: rows.value.map((x) => x.id),
       })
     ) {
       const id = f.id
-      form.value = { id: '', version: '', raw: '' }
+      form.value = { id: '', version: '', raw: '', modelId: null }
       a.value = id
       if (!b.value) b.value = d.value.boms.find((x) => x.id !== id)?.id || ''
       go(1)
@@ -719,6 +747,10 @@ export function createWorkbench() {
     (id, old) => {
       if (!id || find(id) || find(old) || vehicleTag(id) || vehicleTag(old))
         importTag.value = vehicleTag(id)
+      const nextParent = vehicles.value.parameters.get(id)?.id ?? null
+      const prevParent = vehicles.value.parameters.get(old)?.id ?? null
+      if (!id || nextParent !== null || prevParent !== null || find(id) || find(old))
+        form.value.modelId = nextParent
     },
   )
   watch(importTag, () => (review.value = false))
@@ -790,10 +822,17 @@ export function createWorkbench() {
       go(3)
     } else if (x && act === 'plan') load(x)
     else if (x) inspect(x)
-    else if (act === 'import' || d.value.parameters.some((m) => m.data.name === id)) {
+    else if (
+      act === 'import' ||
+      d.value.parameters.some((m) => (m.codes ?? []).includes(id) || m.data.name === id)
+    ) {
       if (form.value.raw && !confirm('清单导入有未保存内容，确认切换？')) return
-      form.value = { id, version: '', raw: '' }
-      importTag.value = vehicleTag(id)
+      const parent = d.value.parameters.find((m) => (m.codes ?? []).includes(id) || m.data.name === id)
+      form.value = { id, version: '', raw: '', modelId: parent?.id ?? null }
+      const parentPlatform = parent?.data.platform
+        ? d.value.platforms.find((t) => t.name === parent.data.platform)?.id || ''
+        : ''
+      importTag.value = vehicleTag(id) || parentPlatform
       go(5)
     } else say('当前在产库没有此编码')
   }
@@ -839,6 +878,10 @@ export function createWorkbench() {
     detail,
     rule,
     form,
+    modelAssign,
+    modelAssignCodes,
+    beginBindModel,
+    bindModel,
     editing,
     planScope,
     libraryIds,

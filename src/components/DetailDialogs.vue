@@ -64,6 +64,10 @@ const {
   inlineCreate,
   beginBind,
   bindTags,
+  modelAssign,
+  modelAssignCodes,
+  beginBindModel,
+  bindModel,
   useTarget,
 } = useWorkbench()
 </script>
@@ -116,6 +120,24 @@ const {
       保存平台
     </button></template
   >
+  <template v-if="dialog === '归属机型'">
+    <b>{{
+      modelAssignCodes.length === 1
+        ? modelAssignCodes[0]
+        : '已选 ' + modelAssignCodes.length + ' 台整机'
+    }}</b>
+    <p class="muted">将所选整机唯一编码归属到上级机型，同一机型下允许挂接多个整机唯一编码。</p>
+    <label>
+      所属机型
+      <select v-model="modelAssign" :disabled="busy">
+        <option :value="null">未归属机型（解除关联）</option>
+        <option v-for="m in d.parameters" :key="m.id" :value="m.id">
+          {{ m.data.name }}{{ m.data.platform ? ' · ' + m.data.platform : '' }}
+        </option>
+      </select>
+    </label>
+    <button class="primary" :disabled="busy" @click="bindModel">确认应用</button>
+  </template>
   <template v-if="dialog === '方案目标平台' || dialog === '标注整机平台' || dialog === '标注总成来源'">
     <template v-if="dialog === '方案目标平台'">
       <b>{{ base?.id }} · 参考整机所属平台 {{ tagName(vehicleTag(base?.id || '')) }}</b>
@@ -226,6 +248,9 @@ const {
     <div class="line detail-head">
       <b>{{ detail.id }}</b>
       <VersionBadge :version="detail.version" />
+      <button class="labelTag" @click="beginBindModel([detail.id])">
+        机型 · {{ vehicles.parameters.get(detail.id)?.data.name || '未归属' }}
+      </button>
       <button class="labelTag" @click="beginBind('vehicle', [detail.id])">
         <Tag />{{ tagName(vehicleTag(detail.id)) }}
       </button>

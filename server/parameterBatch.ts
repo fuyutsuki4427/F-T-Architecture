@@ -1,4 +1,3 @@
-import { correct } from './actions.ts'
 import { valid } from './domain.ts'
 import { tagKey, normalize } from './platforms.ts'
 import { calculate, fieldLabels } from './parameterCalculator.ts'
@@ -6,6 +5,19 @@ import type { Batch, Key, Machine, Row } from './parameterCalculator.ts'
 import type { Store } from './store.ts'
 
 type Step = { action: string; details: string[]; version: Key | null }
+
+const parseCodes = (value = '') => [
+  ...new Set(
+    value
+      .split(/[\r\n,，、;；]+/)
+      .map((code) => code.trim())
+      .filter(Boolean),
+  ),
+]
+
+function plainNumber(value: string | undefined) {
+  if (value && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value))) return Number(value)
+}
 
 export function assert(ok: unknown, msg: string): asserts ok {
   if (!ok) throw Error(msg)
@@ -36,22 +48,26 @@ export function prepareBatch(s: Store, p: Batch) {
     state = s.state(),
     params = state.parameters
   const old = new Map(params.map((m) => [m.data.name, m]))
-  const existing = new Map(
-    [...old.keys(), ...state.boms.map((b) => b.id)].map((k) => [k.toUpperCase(), k]),
+  const modelsByName = new Map(params.map((m) => [m.data.name.toUpperCase(), m]))
+  const owners = new Map(
+    params.flatMap((m) => m.codes.map((code) => [code.toUpperCase(), { code, id: m.id }] as const)),
+  )
+  const boms = new Map(state.boms.map((b) => [b.id.toUpperCase(), b.id]))
+  const former = new Set(
+    db
+      .prepare("SELECT key FROM docs WHERE kind='formerVehicle'")
+      .all()
+      .map((r) => String(r.key).toUpperCase()),
   )
   const history = new Set(
     db
       .prepare('SELECT DISTINCT id FROM history')
       .all()
-      .map((r) => String(r.id)),
+      .map((r) => String(r.id).toUpperCase()),
   )
   const tags = new Map(state.platforms.map((t) => [tagKey(t.name), t]))
-  const bound = new Map(
-    state.bindings
-      .filter((b) => b.type === 'vehicle')
-      .map((b) => [b.key, state.platforms.find((t) => t.id === b.platformId)?.name]),
-  )
   const seen = new Set<string>()
+  const seenCodes = new Set<string>()
   const clean: { Ok?: Row; Err?: string }[] = calculate('clean', rows)
   const report = { added: 0, updated: 0, skipped: 0, errors: [] as string[], plans: [] as Step[] }
   const fields = fieldLabels()
@@ -61,40 +77,37 @@ export function prepareBatch(s: Store, p: Batch) {
     report.plans.push(step)
     try {
       assert(r.Ok, r.Err || '缺少参数')
-      const { name, ...input } = r.Ok
-      assert(valid(name), '请使用整机唯一编码（最多 80 位英文字母、数字、点、短横线或下划线）')
+      const { name, codes: codeText, ...input } = r.Ok
+      assert(name.length > 0 && [...name].length <= 128 && !/[\r\n\0]/.test(name), '机型名称无效')
       const key = name.toUpperCase()
       assert(!seen.has(key), '批内机型重复')
       seen.add(key)
       const record = old.get(name)
-      assert(
-        !existing.has(key) || record || existing.get(key) === name,
-        '与已有整机仅大小写不同，请核实',
-      )
-      assert(!s.read('formerVehicle', name), '此编码已经更正，请核对新编码')
-      assert(record || !history.has(name) || s.read('boms', name), '该编码有停产历史，请核实')
-      if (edit) {
-        const m = pick(params, [edit])[0]
-        if (m.data.name !== name) {
-          assert(
-            !record &&
-              !s.read('boms', m.data.name) &&
-              !s.read('boms', name) &&
-              !bound.has(name) &&
-              !history.has(name),
-            '已有关联清单或目标编码已占用，请从整机库更正',
-          )
-          assert(preview || p.confirmed === m.data.name, '请输入原编码确认')
-        }
-      }
       const current = edit ? pick(params, [edit])[0] : record
-      const previous = current?.data.name ?? name
-      const platform = bound.get(previous) || ''
-      const version: Key | null = current
-        ? [current.id, current.rev]
-        : platform || s.read('boms', name)
-          ? [-1, state.rev]
-          : null
+      const named = modelsByName.get(key)
+      assert(
+        !named || named.id === current?.id || named.data.name === name,
+        '与已有机型仅大小写不同，请核实',
+      )
+      assert(!edit || !record || record.id === current?.id, '机型已存在')
+      const incoming = parseCodes(codeText)
+      for (const code of incoming) {
+        assert(valid(code), '整机唯一编码仅支持最多 80 位英文字母、数字、点、短横线或下划线')
+        const folded = code.toUpperCase()
+        assert(!seenCodes.has(folded), '批内整机唯一编码重复')
+        seenCodes.add(folded)
+        const owner = owners.get(folded)
+        if (owner && owner.id !== current?.id) {
+          assert(owner.code === code, '与已有整机唯一编码仅大小写不同')
+          throw Error('整机唯一编码已归属其他机型')
+        }
+        const bom = boms.get(folded)
+        assert(!bom || bom === code, '与现有整机仅大小写不同，请核实')
+        assert(!former.has(folded), '此编码已经更正，请核对新编码')
+        assert(!history.has(folded) || bom || owner, '该编码有停产历史，请核实')
+      }
+      const platform = current?.data.platform
+      const version: Key | null = current ? [current.id, current.rev] : null
       step.version = version
       assert(
         preview || JSON.stringify(expected![i]) === JSON.stringify(version),
@@ -108,14 +121,42 @@ export function prepareBatch(s: Store, p: Batch) {
           continue
         }
       }
-      const before = current?.data ?? { name, ...(platform ? { platform } : {}) }
-      const next: Row = edit ? { name, ...(platform ? { platform } : {}), ...input } : { ...before }
+      const before = current?.data ?? { name }
+      const platformProvided = Object.hasOwn(rows[i], 'platform')
+      const next: Row = edit
+        ? { name, ...(!platformProvided && platform ? { platform } : {}), ...input }
+        : { ...before }
       if (!edit)
         for (const [k, v] of Object.entries(input)) {
           if (policy === 'fill' && before[k] && before[k] !== v)
             step.details.push(fields[k] + ' 保留 ' + before[k] + '，传入 ' + v)
           else next[k] = v
         }
+      const existingCodes = current?.codes ?? []
+      const codesProvided = Object.hasOwn(rows[i], 'codes')
+      let codes = existingCodes
+      if (edit || (policy === 'merge' && codesProvided) || !current) {
+        codes = incoming
+      } else if (policy === 'fill' && codesProvided) {
+        const existingKeys = new Set(existingCodes.map((code) => code.toUpperCase()))
+        codes = [
+          ...existingCodes,
+          ...incoming.filter((code) => !existingKeys.has(code.toUpperCase())),
+        ]
+        if (
+          existingCodes.length &&
+          (incoming.length !== existingCodes.length ||
+            incoming.some((c) => !existingCodes.includes(c)))
+        )
+          step.details.push(
+            '整机唯一编码 保留 ' +
+              existingCodes.join(', ') +
+              '，传入 ' +
+              (incoming.join(', ') || '—'),
+          )
+      }
+      if (codes.length) next.codes = codes.toSorted().join(', ')
+      else delete next.codes
       if (next.platform) {
         const label = normalize(next.platform)
         assert(
@@ -124,8 +165,10 @@ export function prepareBatch(s: Store, p: Batch) {
         )
         next.platform = tags.get(tagKey(label))?.name ?? label
       }
-      if (next.minMass && next.maxMass)
-        assert(+next.minMass <= +next.maxMass, '最小使用质量大于最大使用质量')
+      const minMass = plainNumber(next.minMass)
+      const maxMass = plainNumber(next.maxMass)
+      if (minMass !== undefined && maxMass !== undefined)
+        assert(minMass <= maxMass, '最小使用质量大于最大使用质量')
       const differences = Object.keys(fields).filter((k) => before[k] !== next[k])
       for (const k of differences)
         step.details.push(fields[k] + ' ' + (before[k] ?? '—') + ' → ' + (next[k] ?? '—'))
@@ -139,29 +182,50 @@ export function prepareBatch(s: Store, p: Batch) {
         step.action = '更新'
       } else {
         report.added++
-        step.action = s.read('boms', name) ? '补入参数' : '新增'
+        step.action = '新增'
       }
       apply.push(() => {
-        const { name: id, platform: title, ...data } = next
-        if (previous !== id) {
-          s.put('engineering', 'main', correct(state.engineering, previous, id, true))
-          s.put('formerVehicle', previous, { id })
-          s.bind('vehicle', previous, '')
+        const { name, platform: title, codes: _codes, ...data } = next
+        let tag = title ? tags.get(tagKey(title)) : undefined
+        if (title && !tag) {
+          tag = s.saveTag({ id: '', name: title, prefixes: [] })
+          tags.set(tagKey(title), tag)
         }
-        if (current)
-          db.prepare('UPDATE parameters SET name=?,body=?,rev=rev+1 WHERE id=?').run(
-            id,
+        let id = current?.id
+        if (id !== undefined) {
+          const oldName = current!.data.name
+          db.prepare('UPDATE parameters SET name=?,body=?,platform_id=?,rev=rev+1 WHERE id=?').run(
+            name,
             JSON.stringify(data),
-            current.id,
+            tag?.id ?? '',
+            id,
           )
-        else db.prepare('INSERT INTO parameters(name,body) VALUES(?,?)').run(id, JSON.stringify(data))
-        if (title !== platform || previous !== id) {
-          let t = title ? tags.get(tagKey(title)) : undefined
-          if (title && !t) {
-            t = s.saveTag({ id: '', name: title, prefixes: [] })
-            tags.set(tagKey(title), t)
+          if (oldName !== name) {
+            const eng = s.read('engineering', 'main')
+            const isVehicle =
+              Boolean(s.read('boms', oldName)) ||
+              Boolean(db.prepare('SELECT 1 FROM model_codes WHERE code=?').get(oldName))
+            if (eng?.cases?.length && !isVehicle) {
+              let touched = false
+              for (const c of eng.cases) {
+                if (Array.isArray(c.vehicles) && c.vehicles.includes(oldName)) {
+                  c.vehicles = [...new Set(c.vehicles.map((v: string) => (v === oldName ? name : v)))]
+                  touched = true
+                }
+              }
+              if (touched) s.put('engineering', 'main', eng)
+            }
           }
-          s.bind('vehicle', id, t?.id ?? '')
+        } else
+          id = Number(
+            db
+              .prepare('INSERT INTO parameters(name,body,platform_id) VALUES(?,?,?)')
+              .run(name, JSON.stringify(data), tag?.id ?? '').lastInsertRowid,
+          )
+        if (before.codes !== next.codes) {
+          db.prepare('DELETE FROM model_codes WHERE model_id=?').run(id)
+          const insert = db.prepare('INSERT INTO model_codes(code, model_id) VALUES(?,?)')
+          for (const code of codes) insert.run(code, id)
         }
       })
     } catch (e) {

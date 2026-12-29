@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ChartScatter, ChartColumn } from 'lucide-vue-next'
-import { fields, field, results, db, chosen, inspect, title, toggle, type Machine } from './state'
+import {
+  fields,
+  field,
+  results,
+  db,
+  chosen,
+  inspect,
+  numericValue,
+  title,
+  toggle,
+  type Machine,
+} from './state'
 const options = fields.filter((f) => f.kind === 'number')
 const x = ref('power'),
   y = ref('base'),
@@ -10,8 +21,12 @@ const x = ref('power'),
 const base = computed(() => (useFilter.value ? results.value : db.value))
 const data = computed(() =>
   base.value
-    .filter((m) => m.data[x.value] && (hist.value || m.data[y.value]))
-    .map((m) => ({ x: +m.data[x.value], y: +m.data[y.value], m })),
+    .map((m) => ({
+      x: numericValue(m.data[x.value]),
+      y: hist.value ? 0 : numericValue(m.data[y.value]),
+      m,
+    }))
+    .filter((d): d is { x: number; y: number; m: Machine } => d.x !== null && d.y !== null),
 )
 function limits(values: number[]) {
   const a = Math.min(...values),

@@ -60,11 +60,7 @@ export class Store {
       check(!conflict, conflict + ' 已归属「' + t.name + '」，请先解除原映射')
     }
     if (p.id && this.read('platforms', id).name !== name)
-      this.db
-        .prepare(
-          "UPDATE parameters SET rev=rev+1 WHERE 'vehicle:'||name IN (SELECT key FROM docs WHERE kind='bindings' AND json_extract(body,'$.platformId')=?)",
-        )
-        .run(id)
+      this.db.prepare('UPDATE parameters SET rev=rev+1 WHERE platform_id=?').run(id)
     this.put('platforms', id, { id, name, prefixes })
     return { id, name, prefixes }
   }

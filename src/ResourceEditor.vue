@@ -18,6 +18,7 @@ const emit = defineEmits<{
       original: string
       id: string
       platformId: string
+      modelId?: number | null
       version: string
       items: string[]
       affected: number
@@ -28,8 +29,14 @@ const emit = defineEmits<{
 const vehicle = typeof p.resource === 'string' ? null : p.resource
 const original = typeof p.resource === 'string' ? p.resource : p.resource.id
 const oldTag = vehicle ? p.platforms.vehicle(original) : (p.platforms.overrides.get(original) ?? 'auto')
+const oldModelId = vehicle
+  ? (p.state.parameters.find((m) => (m.codes ?? []).includes(original))?.id ?? null)
+  : null
 const id = ref(original),
-  platformId = ref(oldTag)
+  platformId = ref(oldTag),
+  modelId = ref<number | null>(oldModelId)
+const modelTitle = (mid: number | null) =>
+  mid ? (p.state.parameters.find((m) => m.id === mid)?.data.name ?? '已删除机型') : '未归属机型'
 const oldVersion = currentVersion(
   vehicle ? vehicle.version : (p.state.partVersions.find((r) => r.id === original)?.version ?? ''),
 )
@@ -79,7 +86,10 @@ const problem = computed(() => {
     if (code(original) !== code(id.value) && decisions(original))
       return '原图号有工程结论，不能跨分类转移。'
   }
-  return !renamed.value && oldTag === platformId.value && version.value === oldVersion
+  return !renamed.value &&
+    oldTag === platformId.value &&
+    version.value === oldVersion &&
+    (!vehicle || modelId.value === oldModelId)
     ? '尚未修改任何内容。'
     : ''
 })
@@ -101,6 +111,7 @@ function save() {
     original,
     id: id.value,
     platformId: platformId.value,
+    ...(vehicle ? { modelId: modelId.value } : {}),
     version: version.value,
     items: items.value,
     affected: refs.value.length,
@@ -141,6 +152,15 @@ function save() {
             <option v-for="t in state.platforms" :key="t.id" :value="t.id">{{ t.name }}</option>
           </select>
         </label>
+        <label v-if="vehicle"
+          >所属机型
+          <select v-model="modelId">
+            <option :value="null">未归属机型</option>
+            <option v-for="m in state.parameters" :key="m.id" :value="m.id">
+              {{ m.data.name }}{{ m.data.platform ? ' · ' + m.data.platform : '' }}
+            </option>
+          </select>
+        </label>
       </div>
       <label v-if="vehicle"
         >总成清单 · {{ items.length }} 行（每行一个完整图号）
@@ -167,6 +187,9 @@ function save() {
       </div>
       <div v-if="platformId !== oldTag || (!vehicle && renamed)" class="delta">
         <b>平台</b><small>{{ tag(oldTag, original) }} → {{ tag(platformId, id) }}</small>
+      </div>
+      <div v-if="vehicle && modelId !== oldModelId" class="delta">
+        <b>所属机型</b><small>{{ modelTitle(oldModelId) }} → {{ modelTitle(modelId) }}</small>
       </div>
       <template v-if="vehicle">
         <h3>总成清单 · {{ vehicle.items.length }} → {{ items.length }} 行</h3>

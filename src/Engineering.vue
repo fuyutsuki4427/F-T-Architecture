@@ -31,9 +31,17 @@ const platform = ref(''),
 const tags = computed(
   () => new Map(p.state.bindings.filter((b) => b.type === 'vehicle').map((b) => [b.key, b.platformId])),
 )
-const params = computed(
-  () => new Map(p.state.parameters.map((m) => [m.data.name, Object.values(m.data).join(' ')])),
-)
+const params = computed(() => {
+  const map = new Map<string, string>()
+  for (const m of p.state.parameters) {
+    const text = Object.entries(m.data)
+      .filter(([k]) => k !== 'codes')
+      .map(([, v]) => v)
+      .join(' ')
+    for (const c of m.codes ?? []) map.set(c, text)
+  }
+  return map
+})
 const sample = computed(() =>
   p.state.boms.filter(
     (b) =>

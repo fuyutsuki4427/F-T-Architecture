@@ -145,7 +145,9 @@ export function revise(s: State, action: string, p: any) {
         platform: p.platform || '',
         vehicles: list(
           p.vehicles,
-          (id) => s.boms.some((b) => b.id === id) || s.parameters.some((m) => m.data.name === id),
+          (id) =>
+            s.boms.some((b) => b.id === id) ||
+            s.parameters.some((m) => m.data.name === id || m.codes.includes(id)),
         ),
         parts: list(p.parts, part),
         classes: list(p.classes, cat),

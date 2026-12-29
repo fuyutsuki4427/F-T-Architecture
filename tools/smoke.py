@@ -36,17 +36,20 @@ def start(folder,clean=False,key=None):
             proc.wait(timeout=4)
 def run():
     with tempfile.TemporaryDirectory(dir=root/'work',prefix='本机 验证 ') as temp:
-        package=max((root/'dist').glob('*.zip'),key=lambda p:p.stat().st_mtime)
+        version=json.loads((root/'package.json').read_text('utf8'))['version']
+        package=root/'dist'/f'T-Architecture-{version}-Windows-x64.zip'
         with zipfile.ZipFile(package) as z:
             assert not any('sqlite' in p or '/data/' in p or '/node_modules/' in p for p in z.namelist())
             z.extractall(temp)
         folder=Path(temp)/package.stem
         with start(folder) as url:
             state=request(url)
-            assert len(state['boms'])==600 and state['demo'] and not state['plans']
+            assert len(state['boms'])==603 and state['demo'] and not state['plans']
             assert b'/assets/' in request(url,'/')
-            glb,=(folder/'web/assets').glob('*.glb')
-            assert request(url,'/assets/'+glb.name)==glb.read_bytes()
+            models=list((folder/'web/assets').glob('*.glb'))
+            assert len(models)==2 and all(any(p.name.startswith(k+'-') for p in models) for k in ('tractor','options'))
+            for glb in models:
+                assert request(url,'/assets/'+glb.name)==glb.read_bytes()
             request(url,origin='https://outside.invalid',status=403)
             request(url,'/private/dictionary.json',status=404)
             request(url,'/api/change',{'action':'retire','rev':0,'payload':{'id':'SIM-A-0001'}},origin='https://outside.invalid',status=403)
@@ -56,12 +59,12 @@ def run():
         with start(folder,True) as url:
             assert request(url)['boms']==[] and request(url)['platforms']==[]
             for rev in range(2):
-                b=dict(id='TEST-01',frozen='2026-01-01',version=str(rev),items=['ABCD311010000K','0000312020000'][:2-rev])
+                b=dict(id='TEST-01',version=['S','A'][rev],items=['ABCD311010000K','0000312020000'][:2-rev])
                 request(url,'/api/change',dict(action='import',payload=b,rev=rev))
             assert len(request(url,'/api/history/TEST-01')[0]['bom']['items'])==2
         with start(folder) as url:
             state=request(url)
-            assert state['plans']==[plan] and len(state['boms'])==600
+            assert state['plans']==[plan] and len(state['boms'])==603
         secret=secrets.token_hex(24)
         with start(folder,True,secret) as url:
             origin='https://trial.invalid'

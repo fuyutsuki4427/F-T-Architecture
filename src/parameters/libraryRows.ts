@@ -1,23 +1,44 @@
 import type { Field, Row } from './state'
 
-// The library groups the existing import fields by system, then by component.
+// The library groups all fields by system, then by component/subsystem.
 const sections = [
-  ['', '', ['power', 'source']],
-  ['动力系统', '发动机', ['brand', 'engine', 'volume', 'rpm']],
-  ['传动系统', '', ['drive', 'gears', 'speed', 'tires']],
-  ['液压模块', '提升力', ['lift610', 'lift']],
-  ['液压模块', '多路阀', ['valves']],
-  ['液压模块', '液压输出', ['flow']],
-  ['', '', ['hitch']],
-  ['车身系统', '', ['cab']],
-  ['整机参数', '重量', ['mass', 'minMass', 'maxMass']],
+  ['', '', ['powerRange', 'series', 'codes', 'source']],
+  [
+    '动力系统',
+    '发动机',
+    ['brand', 'engine', 'volume', 'rpm', 'power', 'emission', 'aftertreatment', 'torque'],
+  ],
+  ['动力系统', '附件', ['intake', 'fuelTank']],
+  [
+    '传动系统',
+    '',
+    [
+      'drive',
+      'driveType',
+      'gears',
+      'speed',
+      'pto',
+      'frontAxle',
+      'fourWdControl',
+      'diffLockControl',
+      'maxTire',
+    ],
+  ],
+  ['液压系统', '系统', ['hydraulicType']],
+  ['液压系统', '提升器', ['lifterControl', 'hitchCategory', 'lift610', 'liftPointKg', 'lift']],
+  ['液压系统', '多路阀', ['valveType', 'valves', 'flow', 'continuousFlow', 'systemPressure']],
+  ['工作装置', '', ['traction', 'trailerHitch', 'hitch']],
+  ['车身系统', '', ['cab', 'hood']],
+  ['整机参数', '重量', ['mass', 'minMass', 'maxMass', 'maxLoadMass']],
   ['整机参数', '尺寸', ['base', 'front', 'rear', 'radius', 'length', 'width', 'height']],
+  ['整机参数', '轮胎', ['tires']],
   ['', '', ['note']],
 ] as const
 
 const labels: Record<string, string> = {
   lift610: '距悬挂点 610 mm 处提升力',
-  lift: '悬挂点处提升力',
+  liftPointKg: '悬挂点处提升力',
+  lift: '悬挂点处提升力 (kN)',
   hitch: '牵引 / 拖挂',
   cab: '驾驶室 / 安全架',
   length: '整机长',
@@ -42,10 +63,14 @@ export function tireValues(tires = ''): Row {
 }
 
 export function libraryValues(data: Row): Row {
+  const brand = data.brand?.trim() || ''
+  const engine = data.engine?.trim() || ''
+  const engineName =
+    brand && engine && !engine.includes(brand) ? `${brand} / ${engine}` : engine || brand
   return {
     ...data,
     ...tireValues(data.tires),
-    engineName: [data.brand, data.engine].filter(Boolean).join(' / '),
+    engineName,
   }
 }
 

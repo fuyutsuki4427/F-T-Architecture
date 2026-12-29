@@ -48,9 +48,14 @@ import {
 } from './state'
 import Rules from './Rules.vue'
 import LibraryTable from './LibraryTable.vue'
-const linked = computed(() =>
-  results.value.map((m) => m.data.name).filter((name) => bomIds.value.has(name)),
+const linkedModels = computed(() =>
+  results.value.filter((m) => (m.codes ?? []).some((c) => bomIds.value.has(c))),
 )
+const linkedCodes = computed(() => [
+  ...new Set(results.value.flatMap((m) => (m.codes ?? []).filter((c) => bomIds.value.has(c)))),
+])
+const firstBom = (m: (typeof selected.value)[number]) =>
+  (m.codes ?? []).find((c) => bomIds.value.has(c))
 const maintain = ref(false)
 const per = ref(50)
 const pages = computed(() => Math.max(1, Math.ceil(results.value.length / per.value)))
@@ -114,7 +119,7 @@ function conditions() {
             v-model="q"
             id="search"
             aria-label="查询整机参数"
-            placeholder="整机编码、总成号、发动机或参数关键词"
+            placeholder="机型、整机唯一编码、总成号、发动机或参数关键词"
           /><button v-if="q" class="icon" @click="q = ''">
             <X /></button
           ><kbd v-else>Ctrl K</kbd>
@@ -147,18 +152,23 @@ function conditions() {
         <span v-if="searchBusy">查询中…</span>
         <template v-else>
           <span
-            >匹配 <b>{{ results.length }}</b> 台</span
+            >匹配 <b>{{ results.length }}</b> 个机型</span
           >
           <span
-            >已关联清单 <b>{{ linked.length }}</b> 台</span
+            >已关联清单 <b>{{ linkedModels.length }}</b> 个机型（{{ linkedCodes.length }} 台整机）</span
           >
           <span
-            >待补清单 <b>{{ results.length - linked.length }}</b> 台</span
+            >待补清单 <b>{{ results.length - linkedModels.length }}</b> 个机型</span
           >
         </template>
         <div class="grow" />
-        <button v-if="linked.length" class="link" :disabled="searchBusy" @click="showResources(linked)">
-          在整机资源库查看 {{ linked.length }} 台<ArrowRight />
+        <button
+          v-if="linkedCodes.length"
+          class="link"
+          :disabled="searchBusy"
+          @click="showResources(linkedCodes)"
+        >
+          在整机资源库查看 {{ linkedCodes.length }} 台<ArrowRight />
         </button>
         <button v-else class="link" @click="showResources()">打开整机资源库<ArrowRight /></button>
       </div>
@@ -190,8 +200,8 @@ function conditions() {
       <b>已选 {{ chosen.length }} 个机型</b><button class="link" @click="chosen = []">清空</button>
       <div class="grow" />
       <button
-        v-if="selected.length === 2 && selected.every((m) => bomIds.has(m.data.name))"
-        @click="navigate(selected[0].data.name, 'compare', selected[1].data.name)"
+        v-if="selected.length === 2 && selected.every((m) => firstBom(m))"
+        @click="navigate(firstBom(selected[0])!, 'compare', firstBom(selected[1])!)"
       >
         对比整机清单
       </button>

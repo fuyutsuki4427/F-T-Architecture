@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from 'lucide-vue-next'
-import { bomIds, navigate } from './bridge'
+import { bomIds, navigate, showResources } from './bridge'
 import { libraryRows, libraryValues } from './libraryRows'
 import {
   ascending,
@@ -12,6 +12,7 @@ import {
   fixedKeys,
   inspect,
   matchingKeys,
+  numericValue,
   sortKey,
   toggle,
   visible,
@@ -22,11 +23,16 @@ const props = defineProps<{ machines: Machine[] }>()
 const viewport = ref<HTMLElement>()
 const headers = fixedKeys.map(field)
 const columns = computed(() =>
-  props.machines.map((machine) => ({
-    machine,
-    values: libraryValues(machine.data),
-    bom: bomIds.value.get(machine.data.name),
-  })),
+  props.machines.map((machine) => {
+    const codes = machine.codes ?? []
+    const linkedBoms = codes.map((c) => bomIds.value.get(c)).filter((b): b is NonNullable<typeof b> => !!b)
+    return {
+      machine,
+      values: libraryValues(machine.data),
+      codes,
+      linkedBoms,
+    }
+  }),
 )
 const systems = computed(() =>
   libraryRows(
@@ -37,7 +43,9 @@ const systems = computed(() =>
 const checked = computed(() => new Set(chosen.value))
 const all = computed(() => props.machines.every((m) => checked.value.has(m.id)))
 const some = computed(() => props.machines.some((m) => checked.value.has(m.id)))
-const maxPower = computed(() => Math.max(1, ...db.value.map((r) => Number(r.data.power || 0))))
+const maxPower = computed(() =>
+  Math.max(1, ...db.value.map((r) => numericValue(r.data.power) ?? 0)),
+)
 const direction = computed(() => (ascending.value ? 'ascending' : 'descending'))
 
 watch(
@@ -100,7 +108,7 @@ function arrow(key: string) {
             </button>
           </th>
           <th
-            v-for="{ machine, values, bom } in columns"
+            v-for="{ machine, values, codes, linkedBoms } in columns"
             :key="machine.id"
             scope="col"
             :class="{ picked: checked.has(machine.id) }"
@@ -122,20 +130,36 @@ function arrow(key: string) {
                 <button class="model-code" @click.stop="inspect(machine)">{{ values.name }}</button>
               </div>
               <button
-                v-if="bom"
+                v-if="linkedBoms.length === 1"
                 class="link bom-link"
-                :aria-label="'查看清单 ' + values.name"
-                @click.stop="navigate(values.name, 'bom')"
+                :aria-label="'查看清单 ' + linkedBoms[0].id"
+                @click.stop="navigate(linkedBoms[0].id, 'bom')"
               >
-                清单 · {{ bom.version || '待核实' }} · {{ bom.items.length }} 行<ChevronRight />
+                {{ linkedBoms[0].id }} · {{ linkedBoms[0].version || '待核实' }}<ChevronRight />
+              </button>
+              <button
+                v-else-if="linkedBoms.length > 1"
+                class="link bom-link"
+                :aria-label="'查看已关联的 ' + linkedBoms.length + ' 台清单'"
+                @click.stop="showResources(linkedBoms.map((b) => b.id))"
+              >
+                {{ linkedBoms.length }} 台清单 / {{ codes.length }} 编码<ChevronRight />
+              </button>
+              <button
+                v-else-if="codes.length"
+                class="link bom-link missing"
+                :aria-label="'补录清单 ' + codes[0]"
+                @click.stop="navigate(codes[0], 'import')"
+              >
+                {{ codes.length }} 个编码 · 补录<Plus />
               </button>
               <button
                 v-else
                 class="link bom-link missing"
-                :aria-label="'补录清单 ' + values.name"
-                @click.stop="navigate(values.name, 'import')"
+                :aria-label="'关联整机唯一编码 ' + values.name"
+                @click.stop="inspect(machine)"
               >
-                补录清单<Plus />
+                未关联编码<Plus />
               </button>
             </template>
           </th>
@@ -188,8 +212,8 @@ function arrow(key: string) {
               @click="inspect(machine)"
             >
               <span v-if="!values[row.key]" class="dash">—</span>
-              <span v-else-if="row.key === 'power'" class="meter">
-                <i><em :style="{ width: (100 * Number(values.power)) / maxPower + '%' }" /></i>
+              <span v-else-if="row.key === 'power' && numericValue(values.power) !== null" class="meter">
+                <i><em :style="{ width: Math.min(100, (100 * (numericValue(values.power) || 0)) / maxPower) + '%' }" /></i>
                 {{ values.power }}
               </span>
               <span
