@@ -198,3 +198,72 @@ test('demo upgrade updates unchanged fixtures only and never repeats', () => {
     rmSync(dir, { recursive: true })
   }
 })
+
+test('import applies defaultPartVersion, explicit partVersions and partBindings atomically', (t) => {
+  const s = new Store(':memory:', false)
+  t.after(() => s.db.close())
+  const write = (action: string, payload: unknown) => s.change(action, payload, s.rev())
+  write('platform', { name: '平台甲', prefixes: ['DM10'] })
+  const platformId = s.state().platforms[0].id
+  const third = 'XY99313010000K'
+  const fourth = 'XY99314010000K'
+  const legacyUnversioned = 'XY99315010000K'
+
+  // Legacy/unversioned import without defaults keeps partVersions untouched
+  write('import', { id: 'LEGACY', version: 'A', items: [legacyUnversioned] })
+  assert.deepEqual(s.state().partVersions, [])
+
+  // Guided import: default 全A, individual override to S转A, plus manual platform completion
+  write('import', {
+    id: 'T10',
+    version: 'A',
+    platformId,
+    items: [original, original, linked, third, legacyUnversioned],
+    defaultPartVersion: 'A',
+    partVersions: { [linked]: 'S转A' },
+    partBindings: { [third]: platformId },
+  })
+  const versionsAfterT10 = new Map(s.state().partVersions.map((r) => [r.id, r.version]))
+  assert.equal(versionsAfterT10.get(original), 'A')
+  assert.equal(versionsAfterT10.get(linked), 'S转A')
+  assert.equal(versionsAfterT10.get(third), 'A')
+  // Existing active unversioned assembly is NOT auto-assigned by defaultPartVersion
+  assert.equal(versionsAfterT10.has(legacyUnversioned), false)
+  assert.ok(
+    s.state().bindings.some((b) => b.type === 'part' && b.key === third && b.platformId === platformId),
+  )
+
+  // Updating T10 with defaultPartVersion 'S' only assigns 'S' to brand-new fourth, and allows explicit completion of legacyUnversioned
+  write('import', {
+    id: 'T10',
+    version: 'S',
+    platformId,
+    items: [original, linked, third, fourth, legacyUnversioned],
+    defaultPartVersion: 'S',
+    partVersions: { [legacyUnversioned]: 'S', [original]: 'A' },
+    partBindings: { [third]: 'auto', [fourth]: '' },
+  })
+  const versionsAfterUpdate = new Map(s.state().partVersions.map((r) => [r.id, r.version]))
+  assert.equal(versionsAfterUpdate.get(original), 'A')
+  assert.equal(versionsAfterUpdate.get(linked), 'S转A')
+  assert.equal(versionsAfterUpdate.get(third), 'A')
+  assert.equal(versionsAfterUpdate.get(fourth), 'S')
+  assert.equal(versionsAfterUpdate.get(legacyUnversioned), 'S')
+  assert.ok(!s.state().bindings.some((b) => b.type === 'part' && b.key === third))
+  assert.ok(s.state().bindings.some((b) => b.type === 'part' && b.key === fourth && b.platformId === ''))
+
+  // Invalid payloads roll back atomically without mutating BOM, partVersions, bindings or rev
+  const before = s.state()
+  const badPayloads = [
+    { id: 'T11', version: 'A', items: [original], defaultPartVersion: 'B' },
+    { id: 'T11', version: 'A', items: [original], partVersions: { [original]: 'S' } }, // cannot overwrite existing A
+    { id: 'T11', version: 'A', items: [original], partVersions: { [fourth]: 'A' } }, // not in items
+    { id: 'T11', version: 'A', items: [original], partVersions: { [original]: 'X' } },
+    { id: 'T11', version: 'A', items: [original], partBindings: { [original]: 'missing' } },
+    { id: 'T11', version: 'A', items: [original], partBindings: { [fourth]: platformId } }, // not in items
+  ]
+  for (const payload of badPayloads) {
+    assert.throws(() => write('import', payload))
+    assert.deepEqual(s.state(), before)
+  }
+})

@@ -153,7 +153,9 @@ summary {
 }
 @media (max-width: 780px) {
   .workspace,
-  .importgrid {
+  .importgrid,
+  .import-stepper,
+  .import-confirm-grid {
     grid-template-columns: 1fr;
   }
   .content,

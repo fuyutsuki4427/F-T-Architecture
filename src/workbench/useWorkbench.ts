@@ -34,6 +34,15 @@ import {
   type Rule,
 } from '../../server/domain.ts'
 import { persistPanelMode, readPanelMode, request, type PanelMode } from './api.ts'
+import {
+  analyzeGuideLines,
+  buildImportPayload,
+  linesToRaw,
+  syncLinesFromRaw,
+  validateVehicleId,
+  type DefaultPartVersion,
+  type GuideLine,
+} from './importGuide.ts'
 import { usePlatformState } from './usePlatformState.ts'
 
 export type Edge = ReturnType<typeof links>[number]
@@ -592,21 +601,215 @@ export function createWorkbench() {
 
   const rows = computed(() => parse(form.value.raw, dict.value))
   const previous = computed(() => find(form.value.id))
+  const activePartSet = computed(() => new Set(idx.value.byId.keys()))
+  const importStep = ref<1 | 2 | 3>(1)
+  const defaultPartVersion = ref<DefaultPartVersion>('A')
+  const partVersionOverrides = ref<Record<string, string>>({})
+  const partPlatformOverrides = ref<Record<string, string>>({})
+  const reviewedKeys = ref<Record<number, string>>({})
+  const guideLines = ref<GuideLine[]>([])
+  let nextGuideKey = 1
+  let syncingFromGuide = false
+
+  function syncRawFromGuide(lines: GuideLine[]) {
+    syncingFromGuide = true
+    try {
+      guideLines.value = lines
+      form.value.raw = linesToRaw(lines)
+    } finally {
+      syncingFromGuide = false
+    }
+  }
+
+  function resetImportGuide() {
+    importStep.value = 1
+    defaultPartVersion.value = 'A'
+    partVersionOverrides.value = {}
+    partPlatformOverrides.value = {}
+    reviewedKeys.value = {}
+    guideLines.value = []
+    review.value = false
+  }
+
+  watch(
+    () => form.value.raw,
+    (raw) => {
+      if (syncingFromGuide) return
+      guideLines.value = syncLinesFromRaw(raw, () => nextGuideKey++)
+      reviewedKeys.value = {}
+      if (!guideLines.value.length) importStep.value = 1
+      else if (importStep.value === 3) importStep.value = 2
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
+  const vehicleIdError = computed(() =>
+    validateVehicleId(form.value.id, d.value.boms, d.value.parameters),
+  )
+
+  const guideAnalysis = computed(() =>
+    analyzeGuideLines({
+      lines: guideLines.value,
+      dict: dict.value,
+      activeParts: activePartSet.value,
+      partVersions: partVersions.value,
+      aliases: d.value.engineering?.aliases ?? {},
+      previousItems: new Set(previous.value?.items ?? []),
+      originFn: (id) => origin(id),
+      autoPlatformFn: (id) => platforms.value.auto(id),
+      defaultPartVersion: defaultPartVersion.value,
+      partVersionOverrides: partVersionOverrides.value,
+      partPlatformOverrides: partPlatformOverrides.value,
+      reviewedKeys: reviewedKeys.value,
+    }),
+  )
+  const guideRows = computed(() => guideAnalysis.value.rows)
+  const guideSummary = computed(() => guideAnalysis.value.summary)
+
   const delta = computed(() =>
     diff(
       previous.value?.items || [],
-      rows.value.map((x) => x.id),
+      guideRows.value.filter((x) => !x.invalid && !x.aliasTarget).map((x) => x.id),
     ),
   )
   const review = ref(false)
-  watch(form, () => (review.value = false), { deep: true })
+  watch(
+    [() => form.value.id, () => form.value.version, () => form.value.modelId, importTag],
+    () => {
+      review.value = false
+      if (importStep.value === 3) importStep.value = guideLines.value.length ? 2 : 1
+    },
+  )
+
+  function setDefaultPartVersion(v: DefaultPartVersion) {
+    defaultPartVersion.value = v
+    const next: Record<string, string> = {}
+    for (const [k, val] of Object.entries(partVersionOverrides.value)) {
+      if (activePartSet.value.has(k) && !partVersions.value.get(k)) next[k] = val
+    }
+    partVersionOverrides.value = next
+  }
+
+  function setPartVersionOverride(partId: string, v: string) {
+    const next = { ...partVersionOverrides.value }
+    const isNew = !activePartSet.value.has(partId) && !partVersions.value.get(partId)
+    if (!v || (isNew && v === defaultPartVersion.value)) delete next[partId]
+    else next[partId] = v
+    partVersionOverrides.value = next
+  }
+
+  function setPartPlatformOverride(partId: string, platformId: string) {
+    const next = { ...partPlatformOverrides.value }
+    if (platformId === '__default__') delete next[partId]
+    else next[partId] = platformId
+    partPlatformOverrides.value = next
+  }
+
+  function updateGuideLine(key: number, text: string) {
+    const nextLines = guideLines.value.map((l) => (l.key === key ? { ...l, text } : l))
+    if (reviewedKeys.value[key]) {
+      const nextReviewed = { ...reviewedKeys.value }
+      delete nextReviewed[key]
+      reviewedKeys.value = nextReviewed
+    }
+    syncRawFromGuide(nextLines)
+    if (importStep.value === 3) importStep.value = 2
+  }
+
+  function removeGuideLine(key: number) {
+    const nextLines = guideLines.value.filter((l) => l.key !== key)
+    if (reviewedKeys.value[key]) {
+      const nextReviewed = { ...reviewedKeys.value }
+      delete nextReviewed[key]
+      reviewedKeys.value = nextReviewed
+    }
+    syncRawFromGuide(nextLines)
+    if (!nextLines.length) importStep.value = 1
+    else if (importStep.value === 3) importStep.value = 2
+  }
+
+  function applyAllQuickFixes() {
+    const byKey = new Map(guideRows.value.map((r) => [r.key, r]))
+    const nextLines: GuideLine[] = []
+    for (const line of guideLines.value) {
+      const info = byKey.get(line.key)
+      if (!info) continue
+      if (info.likelyHeader || info.empty) continue
+      if (info.aliasTarget) nextLines.push({ ...line, text: info.aliasTarget })
+      else if (info.suggestedId) nextLines.push({ ...line, text: info.suggestedId })
+      else nextLines.push(line)
+    }
+    reviewedKeys.value = {}
+    syncRawFromGuide(nextLines)
+    if (!nextLines.length) importStep.value = 1
+    else if (importStep.value === 3) importStep.value = 2
+  }
+
+  function fillUnlabeledPlatformsWithMachine() {
+    const targetPlatform = importTag.value || (previous.value ? vehicleTag(form.value.id) : '')
+    if (!targetPlatform) return
+    const next = { ...partPlatformOverrides.value }
+    for (const r of guideRows.value) {
+      if (r.needsPlatform) next[r.id] = targetPlatform
+    }
+    partPlatformOverrides.value = next
+  }
+
+  function toggleReviewed(key: number) {
+    const row = guideRows.value.find((r) => r.key === key)
+    const next = { ...reviewedKeys.value }
+    if (!row || row.status !== 'review' || next[key] === row.reviewSignature) delete next[key]
+    else next[key] = row.reviewSignature
+    reviewedKeys.value = next
+  }
+
+  function confirmAllReviewRows() {
+    const next = { ...reviewedKeys.value }
+    for (const r of guideRows.value) {
+      if (r.status === 'review') next[r.key] = r.reviewSignature
+    }
+    reviewedKeys.value = next
+  }
+
+  function goImportStep(step: 1 | 2 | 3) {
+    if (step === 1) {
+      importStep.value = 1
+      review.value = false
+      return
+    }
+    if (!guideRows.value.length) return
+    if (step === 2) {
+      importStep.value = 2
+      review.value = false
+      return
+    }
+    if (
+      !form.value.id ||
+      !form.value.version ||
+      vehicleIdError.value ||
+      guideRows.value.length > 500 ||
+      guideSummary.value.errorCount > 0
+    )
+      return
+    importStep.value = 3
+    review.value = true
+  }
 
   async function submit() {
-    if (!review.value) {
-      review.value = true
+    if (importStep.value < 3) {
+      goImportStep(importStep.value === 1 ? 2 : 3)
       return
     }
     const f = form.value
+    if (
+      !f.id ||
+      !f.version ||
+      vehicleIdError.value ||
+      !guideRows.value.length ||
+      guideRows.value.length > 500 ||
+      guideSummary.value.errorCount > 0
+    )
+      return
     if (
       vehicleTag(f.id) &&
       importTag.value &&
@@ -616,22 +819,31 @@ export function createWorkbench() {
       return
     if (previous.value && !confirm('替换整机 ' + f.id + ' 当前的全部清单？请确认没有漏选行。'))
       return
-    if (
-      await change('import', {
-        id: f.id,
-        platformId: importTag.value,
-        modelId: f.modelId,
-        version: f.version,
-        items: rows.value.map((x) => x.id),
-      })
-    ) {
+    const isUpdate = !!previous.value
+    const newPartsCount = guideSummary.value.newCount
+    const payload = buildImportPayload({
+      id: f.id,
+      platformId: importTag.value,
+      modelId: f.modelId,
+      version: f.version,
+      rows: guideRows.value,
+      defaultPartVersion: defaultPartVersion.value,
+      partVersionOverrides: partVersionOverrides.value,
+      partPlatformOverrides: partPlatformOverrides.value,
+    })
+    if (await change('import', payload)) {
       const id = f.id
       form.value = { id: '', version: '', raw: '', modelId: null }
+      resetImportGuide()
       a.value = id
       if (!b.value) b.value = d.value.boms.find((x) => x.id !== id)?.id || ''
       go(1)
       q.value = id
-      say('已更新整机资源库')
+      say(
+        newPartsCount
+          ? `${isUpdate ? '已更新整机清单' : '已新增整机配置'}，并初始化 ${newPartsCount} 个新总成版本`
+          : '已更新整机资源库',
+      )
     }
   }
 
@@ -828,6 +1040,7 @@ export function createWorkbench() {
     ) {
       if (form.value.raw && !confirm('清单导入有未保存内容，确认切换？')) return
       const parent = d.value.parameters.find((m) => (m.codes ?? []).includes(id) || m.data.name === id)
+      resetImportGuide()
       form.value = { id, version: '', raw: '', modelId: parent?.id ?? null }
       const parentPlatform = parent?.data.platform
         ? d.value.platforms.find((t) => t.name === parent.data.platform)?.id || ''
@@ -948,6 +1161,24 @@ export function createWorkbench() {
     delta,
     review,
     submit,
+    importStep,
+    defaultPartVersion,
+    partVersionOverrides,
+    partPlatformOverrides,
+    reviewedKeys,
+    vehicleIdError,
+    guideRows,
+    guideSummary,
+    setDefaultPartVersion,
+    setPartVersionOverride,
+    setPartPlatformOverride,
+    updateGuideLine,
+    removeGuideLine,
+    applyAllQuickFixes,
+    fillUnlabeledPlatformsWithMachine,
+    toggleReviewed,
+    confirmAllReviewRows,
+    goImportStep,
     editRule,
     addRule,
     decide,

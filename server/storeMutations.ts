@@ -167,6 +167,55 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
       '导入内容包含已更正图号，请核实',
     )
   check(currentVersion(p.version), '当前版本仅允许 S、S转A、A')
+  let activeBefore: Set<string> | null = null
+  let defaultPartVersion = ''
+  const partVersionMap = new Map<string, string>()
+  const partBindingMap = new Map<string, string>()
+  if (action === 'import') {
+    const itemSet = new Set<string>(p.items)
+    if (p.defaultPartVersion !== undefined) {
+      check(
+        typeof p.defaultPartVersion === 'string' && currentVersion(p.defaultPartVersion),
+        '新总成默认版本仅允许 S、S转A、A',
+      )
+      defaultPartVersion = p.defaultPartVersion
+    }
+    if (p.partVersions !== undefined) {
+      check(
+        typeof p.partVersions === 'object' &&
+          p.partVersions !== null &&
+          !Array.isArray(p.partVersions),
+        '总成版本格式有误',
+      )
+      for (const [partId, rawVersion] of Object.entries(p.partVersions)) {
+        check(itemSet.has(partId), '总成版本包含不在清单中的图号')
+        check(
+          typeof rawVersion === 'string' && currentVersion(rawVersion),
+          '总成当前版本仅允许 S、S转A、A',
+        )
+        const version = rawVersion as string
+        const existing = currentVersion(store.read('partVersions', partId)?.version ?? '')
+        check(!existing || existing === version, '已有总成版本请在总成应用记录中单独修改')
+        partVersionMap.set(partId, version)
+      }
+    }
+    if (p.partBindings !== undefined) {
+      check(
+        typeof p.partBindings === 'object' &&
+          p.partBindings !== null &&
+          !Array.isArray(p.partBindings),
+        '总成平台标注格式有误',
+      )
+      for (const [partId, rawPlatformId] of Object.entries(p.partBindings)) {
+        check(itemSet.has(partId), '总成平台标注包含不在清单中的图号')
+        check(typeof rawPlatformId === 'string', '总成平台标注格式有误')
+        const platformId = rawPlatformId as string
+        if (platformId !== 'auto') assertPlatform(store, platformId)
+        partBindingMap.set(partId, platformId)
+      }
+    }
+    activeBefore = activeParts(db)
+  }
   if (original !== p.id) {
     if (previousModel !== null) {
       bumpModel(db, previousModel)
@@ -181,6 +230,18 @@ function mutateVehicle(store: Store, action: 'import' | 'retire' | 'editVehicle'
   if ('platformId' in p && (editing || p.platformId)) store.bind('vehicle', p.id, p.platformId)
   store.put('boms', p.id, { id: p.id, items: p.items, version: p.version })
   if (modelId !== undefined) assignModel(db, p.id, modelId)
+  if (action === 'import') {
+    for (const itemId of new Set<string>(p.items)) {
+      const existing = currentVersion(store.read('partVersions', itemId)?.version ?? '')
+      const explicit = partVersionMap.get(itemId)
+      if (!existing) {
+        if (explicit) store.put('partVersions', itemId, { id: itemId, version: explicit })
+        else if (defaultPartVersion && !activeBefore!.has(itemId))
+          store.put('partVersions', itemId, { id: itemId, version: defaultPartVersion })
+      }
+    }
+    for (const [partId, platformId] of partBindingMap) store.bind('part', partId, platformId)
+  }
 }
 
 export function applyStoreChange(
