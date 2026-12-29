@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { invoke, boms } from './bridge'
 import { linkMatches, vehicleIndex, type LinkFilter } from '../vehicleQuery.ts'
-import { sourceKey, tireValues } from './libraryRows'
+import { sourceKey } from './libraryRows'
 import fields from './fields.json'
 export { fields }
 export type Field = (typeof fields)[number]
@@ -257,9 +257,7 @@ export const results = computed(() => {
     const collator = new Intl.Collator('zh-CN', { numeric: true })
     const source = sourceKey(key)
     const text = field(source).kind === 'text'
-    const values = new Map(
-      rows.map(({ id, data }) => [id, source === 'tires' ? tireValues(data.tires)[key] : data[key]]),
-    )
+    const values = new Map(rows.map(({ id, data }) => [id, data[source]]))
     rows.sort((a, b) => {
       const x = values.get(a.id),
         y = values.get(b.id)

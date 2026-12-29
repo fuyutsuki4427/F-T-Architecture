@@ -23,6 +23,7 @@ import Ranking from './Ranking.vue'
 import Charts from './Charts.vue'
 import Fields from './Fields.vue'
 import Batch from './Batch.vue'
+import { hiddenLibraryKeys } from './libraryRows'
 import {
   db,
   inspect,
@@ -287,20 +288,38 @@ function applyColumns() {
         </div>
         <div class="linked-info" v-if="modal === 'detail' && active">
           <div class="row" style="flex-wrap: wrap; gap: 6px 10px">
-            <strong>下级整机唯一编码（{{ activeCodes.length }}）</strong>
+            <strong>关联整机清单</strong>
             <span v-if="!activeCodes.length" class="muted"
-              >暂未关联整机唯一编码 · 点击「编辑」录入编码，或在整机资源库归属到此机型</span
+              >暂未关联整机唯一编码 · 可在整机资源库归属到此机型，或点击「编辑」维护</span
             >
-            <template v-for="c in activeCodes" :key="c">
-              <span class="pill" v-if="bomIds.has(c)">
-                {{ c }} · {{ bomIds.get(c)?.version || '待核实' }}（{{ bomIds.get(c)?.items.length }} 行）
-                <button class="link" @click="navigate(c, 'bom')">清单</button>
-                <button class="link" @click="navigate(c, 'plan')">方案</button>
-              </span>
-              <span class="pill amber" v-else>
-                {{ c }} · 待补清单
-                <button class="link" @click="navigate(c, 'import')">补录</button>
-              </span>
+            <template v-else>
+              <span class="muted"
+                >共 {{ activeCodes.length }} 个整机编码，已匹配清单 {{ activeLinkedCodes.length }} 台</span
+              >
+              <button
+                v-if="activeLinkedCodes.length"
+                class="link"
+                @click="
+                  () => {
+                    showResources(activeLinkedCodes)
+                    close()
+                  }
+                "
+              >
+                在整机资源库查看
+              </button>
+              <button
+                v-else
+                class="link"
+                @click="
+                  () => {
+                    navigate(activeCodes[0], 'import')
+                    close()
+                  }
+                "
+              >
+                补录清单
+              </button>
             </template>
           </div>
         </div>
@@ -351,7 +370,7 @@ function applyColumns() {
                     :maxlength="f.key === 'name' ? 128 : 2000"
                   />
                 </label>
-                <div v-else-if="f.key !== 'name'" class="row datum">
+                <div v-else-if="f.key !== 'name' && f.key !== 'codes'" class="row datum">
                   <span>{{ f.label }}</span><b :class="{ dash: !active?.data[f.key] }">{{
                     active?.data[f.key] ? active.data[f.key] + unit(f) : '—'
                   }}</b>
@@ -389,7 +408,11 @@ function applyColumns() {
       </template>
       <template v-else-if="modal === 'columns' || modal === 'params'">
         <div class="scroll content">
-          <Fields v-model="columns" :fixed="modal === 'columns' ? fixedKeys : undefined" />
+          <Fields
+            v-model="columns"
+            :fixed="modal === 'columns' ? fixedKeys : undefined"
+            :exclude="modal === 'columns' ? hiddenLibraryKeys : undefined"
+          />
         </div>
         <footer class="actions row">
           <button @click="close">取消</button

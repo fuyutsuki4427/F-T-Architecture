@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-vue-next'
 import { bomIds, navigate, showResources } from './bridge'
 import { libraryRows, libraryValues } from './libraryRows'
 import {
@@ -34,12 +34,7 @@ const columns = computed(() =>
     }
   }),
 )
-const systems = computed(() =>
-  libraryRows(
-    matchingKeys(visible.value),
-    sortKey.value === 'tires' || columns.value.some((column) => column.values.tires),
-  ),
-)
+const systems = computed(() => libraryRows(matchingKeys(visible.value)))
 const checked = computed(() => new Set(chosen.value))
 const all = computed(() => props.machines.every((m) => checked.value.has(m.id)))
 const some = computed(() => props.machines.some((m) => checked.value.has(m.id)))
@@ -108,7 +103,7 @@ function arrow(key: string) {
             </button>
           </th>
           <th
-            v-for="{ machine, values, codes, linkedBoms } in columns"
+            v-for="{ machine, values, linkedBoms } in columns"
             :key="machine.id"
             scope="col"
             :class="{ picked: checked.has(machine.id) }"
@@ -135,7 +130,7 @@ function arrow(key: string) {
                 :aria-label="'查看清单 ' + linkedBoms[0].id"
                 @click.stop="navigate(linkedBoms[0].id, 'bom')"
               >
-                {{ linkedBoms[0].id }} · {{ linkedBoms[0].version || '待核实' }}<ChevronRight />
+                查看清单<ChevronRight />
               </button>
               <button
                 v-else-if="linkedBoms.length > 1"
@@ -143,23 +138,7 @@ function arrow(key: string) {
                 :aria-label="'查看已关联的 ' + linkedBoms.length + ' 台清单'"
                 @click.stop="showResources(linkedBoms.map((b) => b.id))"
               >
-                {{ linkedBoms.length }} 台清单 / {{ codes.length }} 编码<ChevronRight />
-              </button>
-              <button
-                v-else-if="codes.length"
-                class="link bom-link missing"
-                :aria-label="'补录清单 ' + codes[0]"
-                @click.stop="navigate(codes[0], 'import')"
-              >
-                {{ codes.length }} 个编码 · 补录<Plus />
-              </button>
-              <button
-                v-else
-                class="link bom-link missing"
-                :aria-label="'关联整机唯一编码 ' + values.name"
-                @click.stop="inspect(machine)"
-              >
-                未关联编码<Plus />
+                {{ linkedBoms.length }} 台清单<ChevronRight />
               </button>
             </template>
           </th>
